@@ -3,6 +3,7 @@ import { defineComponent, nextTick, ref } from 'vue'
 import type { PropType } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { UsageDashboardData } from '@shared/types/agent-interface'
+import type { AnalysisCheckStats, AnalysisCheckStatus } from '@shared/analysisTaskCheck'
 
 const passthrough = (name: string) =>
   defineComponent({
@@ -197,22 +198,56 @@ function buildDashboard(overrides: Partial<UsageDashboardData> = {}): UsageDashb
   }
 }
 
+function buildEmptyCheckStats(overrides: Partial<AnalysisCheckStats> = {}): AnalysisCheckStats {
+  return {
+    scheduler: 'running',
+    summary: {
+      taskCount: 0,
+      scheduledTaskCount: 0,
+      totalRuns: 0,
+      completedRuns: 0,
+      failedRuns: 0,
+      cancelledRuns: 0,
+      activeRuns: 0
+    },
+    tasks: [],
+    ...overrides
+  }
+}
+
 async function setup(
   data: UsageDashboardData,
   options: {
     getUsageDashboard?: ReturnType<typeof vi.fn>
     retryRtkHealthCheck?: ReturnType<typeof vi.fn>
+    taskCheckStats?: ReturnType<typeof vi.fn>
+    taskCheckStatus?: ReturnType<typeof vi.fn>
     hideNostalgia?: boolean
   } = {}
 ) {
   vi.resetModules()
   const getUsageDashboard = options.getUsageDashboard ?? vi.fn().mockResolvedValue(data)
   const retryRtkHealthCheck = options.retryRtkHealthCheck ?? vi.fn().mockResolvedValue(undefined)
+  const taskCheckStats = options.taskCheckStats ?? vi.fn().mockResolvedValue(buildEmptyCheckStats())
+  const taskCheckStatus =
+    options.taskCheckStatus ??
+    vi.fn().mockResolvedValue({
+      schedule: null,
+      runs: [],
+      scheduler: 'running'
+    } satisfies AnalysisCheckStatus)
 
   vi.doMock('@api/SessionClient', () => ({
     createSessionClient: () => ({
       getUsageDashboard,
       retryRtkHealthCheck
+    })
+  }))
+
+  vi.doMock('@api/AnalysisClient', () => ({
+    createAnalysisClient: () => ({
+      taskCheckStats,
+      taskCheckStatus
     })
   }))
 
@@ -890,5 +925,113 @@ describe('DashboardSettings', () => {
     await flushPromises()
 
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('renders task integrity check stats and inspects isolated task history even without model usage', async () => {
+    const taskA = '11111111-1111-4111-8111-111111111111'
+    const taskB = '22222222-2222-4222-8222-222222222222'
+    const statsData: AnalysisCheckStats = {
+      scheduler: 'running',
+      summary: {
+        taskCount: 2,
+        scheduledTaskCount: 1,
+        totalRuns: 3,
+        completedRuns: 1,
+        failedRuns: 1,
+        cancelledRuns: 1,
+        activeRuns: 0
+      },
+      tasks: [
+        {
+          taskId: taskA,
+          taskTitle: 'Sales Ledger',
+          schedule: {
+            time: '09:00',
+            timezone: 'Asia/Shanghai',
+            enabled: true,
+            notifyOnFailure: false,
+            nextRunAt: Date.parse('2026-12-04T01:00:00.000Z')
+          },
+          counts: { total: 1, completed: 1, failed: 0, cancelled: 0, active: 0 },
+          lastRun: {
+            id: '33333333-3333-4333-8333-333333333333',
+            status: 'completed',
+            reason: 'manual',
+            scheduledAt: Date.parse('2026-12-03T02:00:00.000Z'),
+            completedAt: Date.parse('2026-12-03T02:00:02.000Z'),
+            error: null,
+            result: {
+              version: 1,
+              checked: { source: 1, material: 0, report: 0 },
+              issueCount: 0,
+              issues: []
+            }
+          }
+        },
+        {
+          taskId: taskB,
+          taskTitle: 'Inventory Audit',
+          schedule: null,
+          counts: { total: 2, completed: 0, failed: 1, cancelled: 1, active: 0 },
+          lastRun: {
+            id: '44444444-4444-4444-8444-444444444444',
+            status: 'failed',
+            reason: 'manual',
+            scheduledAt: Date.parse('2026-12-03T01:00:00.000Z'),
+            completedAt: Date.parse('2026-12-03T01:00:02.000Z'),
+            error: 'problems',
+            result: {
+              version: 1,
+              checked: { source: 1, material: 0, report: 0 },
+              issueCount: 1,
+              issues: [{ id: 'src-1', name: 'stock.csv', kind: 'source', code: 'changed' }]
+            }
+          }
+        }
+      ]
+    }
+    const taskCheckStatus = vi.fn().mockImplementation(async (taskId: string) => ({
+      schedule: null,
+      scheduler: 'running' as const,
+      runs: taskId === taskB ? [statsData.tasks[1].lastRun!] : [statsData.tasks[0].lastRun!]
+    }))
+
+    const { wrapper } = await setup(
+      buildDashboard({
+        summary: {
+          messageCount: 0,
+          sessionCount: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          cachedInputTokens: 0,
+          cacheHitRate: 0,
+          mostActiveDay: { date: null, messageCount: 0 }
+        },
+        categoryBreakdown: []
+      }),
+      {
+        taskCheckStats: vi.fn().mockResolvedValue(statsData),
+        taskCheckStatus
+      }
+    )
+
+    expect(wrapper.find('[data-testid="analysis-checks-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="analysis-checks-total"]').text()).toContain('3')
+    expect(wrapper.find('[data-testid="analysis-checks-completed"]').text()).toContain('1')
+    expect(wrapper.find('[data-testid="analysis-checks-failed"]').text()).toContain('1')
+    expect(wrapper.find('[data-testid="analysis-checks-cancelled"]').text()).toContain('1')
+    expect(wrapper.findAll('[data-testid="analysis-checks-task-row"]')).toHaveLength(2)
+
+    const taskBRow = wrapper.find(
+      `[data-testid="analysis-checks-task-row"][data-task-id="${taskB}"]`
+    )
+    await taskBRow.find('[data-testid="analysis-checks-inspect"]').trigger('click')
+    await flushPromises()
+
+    expect(taskCheckStatus).toHaveBeenCalledWith(taskB)
+    const historyPanel = wrapper.find('[data-testid="analysis-checks-history-panel"]')
+    expect(historyPanel.attributes('data-task-id')).toBe(taskB)
+    expect(historyPanel.text()).toContain('stock.csv')
   })
 })

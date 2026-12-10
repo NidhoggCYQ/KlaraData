@@ -8,14 +8,7 @@
           forces expensive compositing during conversation switches.
         -->
         <div
-          v-if="pageRouter.currentRoute === 'newThread' && agentStore.selectedAgentId === null"
-          key="agent-welcome"
-          class="chat-route-shell flex h-full min-h-0 w-full flex-col overflow-hidden"
-        >
-          <AgentWelcomePage />
-        </div>
-        <div
-          v-else-if="pageRouter.currentRoute === 'newThread'"
+          v-if="pageRouter.currentRoute === 'newThread'"
           key="new-thread"
           class="chat-route-shell flex h-full min-h-0 w-full flex-col overflow-hidden"
         >
@@ -39,7 +32,9 @@
 
     <ChatSidePanel
       :session-id="pageRouter.currentRoute === 'chat' ? pageRouter.chatSessionId : null"
-      :workspace-path="sessionStore.activeSession?.projectDir ?? null"
+      :workspace-path="
+        sessionStore.activeSession?.projectDir ?? projectStore.selectedProject?.path ?? null
+      "
     />
   </div>
 </template>
@@ -53,7 +48,6 @@ import AgentBrowserPiP from '@/components/browser/AgentBrowserPiP.vue'
 import AgentComputerUsePiP from '@/components/computerUse/AgentComputerUsePiP.vue'
 import NewThreadPage from '@/pages/NewThreadPage.vue'
 import ChatPage from '@/features/chat-page/ChatPage.vue'
-import AgentWelcomePage from '@/pages/AgentWelcomePage.vue'
 import { usePageRouterStore } from '@/stores/ui/pageRouter'
 import { useSessionStore } from '@/stores/ui/session'
 import { useAgentStore } from '@/stores/ui/agent'
@@ -148,6 +142,9 @@ onMounted(async () => {
       activeSession: bootstrap.activeSession ?? null
     })
     agentStore.applyBootstrapAgents(bootstrap.agents)
+    if (!agentStore.selectedAgentId) {
+      agentStore.setSelectedAgent('deepchat')
+    }
     projectStore.applyBootstrapDefaultProjectPath(
       bootstrap.defaultProjectPath,
       bootstrap.defaultChatWorkspacePath ?? null

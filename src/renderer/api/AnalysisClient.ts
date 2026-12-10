@@ -1,5 +1,14 @@
 import type { DeepchatBridge } from '@shared/contracts/bridge'
+import {
+  AnalysisCheckScheduleInputSchema,
+  type AnalysisCheckScheduleInput
+} from '@shared/analysisTaskCheck'
 import { AnalysisPlanSchema, NaturalAskSchema, type AnalysisPlan } from '@shared/analysis'
+import { BusinessGraphChangeSchema, type BusinessGraphChange } from '@shared/analysisBusinessGraph'
+import { MetricRunInputSchema, MetricSaveSchema } from '@shared/analysisMetric'
+import type { z } from 'zod'
+import type { AnalysisArtifactQuery } from '@shared/analysisArtifacts'
+import { ReportCreateSchema, type ReportExportKind } from '@shared/analysisReport'
 import { JoinInputSchema, SqlConnectionInputSchema } from '@shared/analysisData'
 import type { JoinInput, SqlConnectionInput, SqlQueryInput } from '@shared/analysisData'
 import { getDeepchatBridge } from './core'
@@ -19,14 +28,20 @@ import {
 } from '@shared/analysisInteraction'
 import {
   PbiApplicationSchema,
+  PbiMeasureDraftSchema,
   PbiTargetSchema,
   PbiQuerySchema,
   type PbiApplication,
+  type PbiMeasureDraft,
+  type PbiSchema,
   type PbiTarget,
   type PbiQuery
 } from '@shared/analysisPowerBi'
 
-type Name = keyof typeof ANALYSIS_ROUTE_CATALOG
+type Name = Exclude<
+  keyof typeof ANALYSIS_ROUTE_CATALOG,
+  'analysis.backup.export' | 'analysis.backup.restore'
+>
 type ResultData<T extends Name> = Extract<DeepchatRouteOutput<T>, { ok: true }>['data']
 export function createAnalysisClient(bridge: DeepchatBridge = getDeepchatBridge()) {
   async function invoke<T extends Name>(
@@ -98,6 +113,49 @@ export function createAnalysisClient(bridge: DeepchatBridge = getDeepchatBridge(
     pbiStatus: (taskId: string) => invoke('analysis.pbi.status', { taskId }),
     pbiCancel: (taskId: string, requestId: string) =>
       invoke('analysis.pbi.cancel', { taskId, requestId }),
+    pbiMeasureState: (taskId: string) => invoke('analysis.pbi.measures.state', { taskId }),
+    pbiMeasurePolicy: (taskId: string, enabled: boolean) =>
+      invoke('analysis.pbi.measures.policy', { taskId, enabled }),
+    pbiMeasurePropose: (
+      taskId: string,
+      bindingId: string,
+      schema: PbiSchema,
+      draft: PbiMeasureDraft
+    ) =>
+      invoke('analysis.pbi.measures.propose', {
+        taskId,
+        bindingId,
+        schema,
+        draft: PbiMeasureDraftSchema.parse(draft)
+      }),
+    pbiMeasureApprove: (
+      taskId: string,
+      proposalId: string,
+      diffSha256: string,
+      reviewerNote = ''
+    ) => invoke('analysis.pbi.measures.approve', { taskId, proposalId, diffSha256, reviewerNote }),
+    pbiMeasureReject: (taskId: string, proposalId: string, reviewerNote = '') =>
+      invoke('analysis.pbi.measures.reject', { taskId, proposalId, reviewerNote }),
+    pbiMeasureApply: (
+      taskId: string,
+      requestId: string,
+      proposalId: string,
+      approvalToken: string,
+      schema: PbiSchema
+    ) =>
+      invoke('analysis.pbi.measures.apply', {
+        taskId,
+        requestId,
+        proposalId,
+        approvalToken,
+        schema
+      }),
+    pbiMeasureRollback: (
+      taskId: string,
+      requestId: string,
+      proposalId: string,
+      reviewerNote = ''
+    ) => invoke('analysis.pbi.measures.rollback', { taskId, requestId, proposalId, reviewerNote }),
     join: (taskId: string, input: JoinInput) =>
       invoke('analysis.datasets.join', { taskId, input: JoinInputSchema.parse(input) }),
     sqlList: (taskId: string) => invoke('analysis.sql.list', { taskId }),
@@ -120,16 +178,47 @@ export function createAnalysisClient(bridge: DeepchatBridge = getDeepchatBridge(
     sqlCancel: (taskId: string, requestId: string) =>
       invoke('analysis.sql.cancel', { taskId, requestId }),
     sqlStatus: (taskId: string) => invoke('analysis.sql.status', { taskId }),
+    exportProjectBackup: () => bridge.invoke('analysis.backup.export', {}),
+    restoreProjectBackup: () => bridge.invoke('analysis.backup.restore', {}),
+    taskCheckStatus: (taskId: string) => invoke('analysis.checks.status', { taskId }),
+    taskCheckStats: () => invoke('analysis.checks.stats', {}),
+    saveTaskCheck: (taskId: string, schedule: AnalysisCheckScheduleInput) =>
+      invoke('analysis.checks.save', {
+        taskId,
+        schedule: AnalysisCheckScheduleInputSchema.parse(schedule)
+      }),
+    toggleTaskCheck: (taskId: string, enabled: boolean) =>
+      invoke('analysis.checks.toggle', { taskId, enabled }),
+    removeTaskCheck: (taskId: string) => invoke('analysis.checks.remove', { taskId }),
+    runTaskCheck: (taskId: string) => invoke('analysis.checks.run', { taskId }),
+    cancelTaskCheck: (taskId: string, runId: string) =>
+      invoke('analysis.checks.cancel', { taskId, runId }),
+    pickMaterials: (taskId: string) => invoke('analysis.materials.pick', { taskId }),
+    previewMaterial: (taskId: string, id: string) =>
+      invoke('analysis.materials.preview', { taskId, id }),
+    saveMaterial: (taskId: string, id: string) => invoke('analysis.materials.save', { taskId, id }),
+    removeMaterial: (taskId: string, id: string) =>
+      invoke('analysis.materials.remove', { taskId, id }),
+    searchMaterials: (taskId: string, query: string, limit?: number) =>
+      invoke('analysis.materials.search', { taskId, query, ...(limit == null ? {} : { limit }) }),
+    fileJobs: (taskId: string) => invoke('analysis.fileJobs.list', { taskId }),
+    fileJobLog: (taskId: string, jobId: string, from = 0) =>
+      invoke('analysis.fileJobs.log', { taskId, jobId, from }),
+    cancelFileJob: (taskId: string, jobId: string) =>
+      invoke('analysis.fileJobs.cancel', { taskId, jobId }),
+    artifacts: (input: AnalysisArtifactQuery) => invoke('analysis.artifacts.list', input),
     reports: (taskId: string) => invoke('analysis.reports.list', { taskId }),
+    reportContents: (taskId: string, reportId: string) =>
+      invoke('analysis.reports.contents', { taskId, reportId }),
     createReport: (
       taskId: string,
       input: Omit<DeepchatRouteInput<'analysis.reports.create'>, 'taskId'>
-    ) => invoke('analysis.reports.create', { ...input, taskId }),
+    ) => invoke('analysis.reports.create', { ...ReportCreateSchema.parse(input), taskId }),
     retryReport: (taskId: string, reportId: string) =>
       invoke('analysis.reports.retry', { taskId, reportId }),
     cancelReport: (taskId: string, reportId: string) =>
       invoke('analysis.reports.cancel', { taskId, reportId }),
-    saveReport: (taskId: string, reportId: string, kind: 'pdf' | 'evidence') =>
+    saveReport: (taskId: string, reportId: string, kind: ReportExportKind) =>
       invoke('analysis.reports.save', { taskId, reportId, kind }),
     openReport: (taskId: string, reportId: string) =>
       invoke('analysis.reports.open', { taskId, reportId }),
@@ -147,13 +236,23 @@ export function createAnalysisClient(bridge: DeepchatBridge = getDeepchatBridge(
     create: (title: string) => invoke('analysis.tasks.create', { title }),
     get: (taskId: string) => invoke('analysis.tasks.get', { taskId }),
     rename: (taskId: string, title: string) => invoke('analysis.tasks.rename', { taskId, title }),
-    pick: (taskId: string) => invoke('analysis.sources.pick', { taskId }),
+    deleteTask: (taskId: string) => invoke('analysis.tasks.delete', { taskId }),
+    pick: (taskId: string, sourceId?: string) =>
+      invoke('analysis.sources.pick', { taskId, sourceId }),
     remove: (taskId: string, sourceId: string) =>
       invoke('analysis.sources.remove', { taskId, sourceId }),
     refresh: (taskId: string, sourceId: string) =>
       invoke('analysis.sources.refresh', { taskId, sourceId }),
     preview: (input: DeepchatRouteInput<'analysis.sources.preview'>) =>
       invoke('analysis.sources.preview', input),
+    saveBusinessGraph: (taskId: string, graph: BusinessGraphChange) =>
+      invoke('analysis.graph.save', { taskId, graph: BusinessGraphChangeSchema.parse(graph) }),
+    exportBusinessGraph: (taskId: string, image: string) =>
+      invoke('analysis.graph.png', { taskId, payload: { image } }),
+    saveMetric: (taskId: string, input: z.input<typeof MetricSaveSchema>) =>
+      invoke('analysis.metrics.save', { taskId, metric: MetricSaveSchema.parse(input) }),
+    runMetric: (taskId: string, input: z.input<typeof MetricRunInputSchema>) =>
+      invoke('analysis.metrics.run', { taskId, metric: MetricRunInputSchema.parse(input) }),
     run: (taskId: string, plan: AnalysisPlan) =>
       invoke('analysis.calculate', { taskId, plan: AnalysisPlanSchema.parse(plan) }),
     publish: (taskId: string, runId: string, candidateHash: string) =>

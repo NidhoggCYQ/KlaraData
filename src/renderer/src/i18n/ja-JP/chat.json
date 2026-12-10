@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " ほか {count} 件",
     "unnamedFile": "名前のないファイル",
     "audioInputUnsupportedTitle": "現在のモデルは音声添付をサポートしていません",
-    "audioInputUnsupportedDescription": "モデル {model} は音声入力をサポートしていないため、{count} 件の音声添付を無視しました。"
+    "audioInputUnsupportedDescription": "モデル {model} は音声入力をサポートしていないため、{count} 件の音声添付を無視しました。",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "キューを再開",
@@ -342,7 +349,9 @@
     "stale": "モデル、ウィンドウ、または圧縮の変更後の古い値"
   },
   "newThread": {
-    "title": "作成して探索"
+    "title": "作成して探索",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "デフォルト権限",

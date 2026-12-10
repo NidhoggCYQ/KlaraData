@@ -1,9 +1,9 @@
 import * as XLSX from 'xlsx'
-import mysql from 'mysql2'
 import { AnalysisError } from './errors'
-import type { executeSql } from './sqlDriver'
+import { sqlDialectOf, type executeSql } from './sqlDriver'
 import type { SqlConnectionInput } from '@shared/analysisData'
 import type { SnapshotPayload } from './retrieval/types'
+
 export function sqlSnapshot(
   result: Awaited<ReturnType<typeof executeSql>>,
   config: SqlConnectionInput,
@@ -18,11 +18,12 @@ export function sqlSnapshot(
   }
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([data.columns, ...data.rows]), '数据')
+  const dialect = sqlDialectOf(config)
   return {
     bytes: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
     origin: {
       version: 'dataset/1',
-      kind: 'mysql',
+      kind: dialect,
       title,
       createdAt: new Date().toISOString(),
       rows: result.rows.length,
@@ -35,10 +36,7 @@ export function sqlSnapshot(
         { column: 'A', type: 'RESULT_ROW_ORDINAL' },
         ...result.fields.map((field, i) => ({
           column: XLSX.utils.encode_col(i + 1),
-          type:
-            field.columnType == null
-              ? 'UNKNOWN'
-              : String(mysql.Types[field.columnType] ?? field.columnType)
+          type: field.typeName || 'UNKNOWN'
         }))
       ]
     }

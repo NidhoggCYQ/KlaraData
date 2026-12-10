@@ -18,7 +18,7 @@
           size="sm"
           class="w-full shrink-0 sm:w-auto"
           :disabled="isLoading"
-          @click="void loadDashboard()"
+          @click="void refreshAll()"
         >
           <Spinner v-if="isLoading" class="mr-2 size-4" data-icon="inline-start" />
           <Icon v-else icon="lucide:refresh-cw" class="mr-2 size-4" data-icon="inline-start" />
@@ -224,6 +224,8 @@
             </p>
           </div>
         </section>
+
+        <AnalysisCheckStatsCard ref="analysisCheckStatsRef" :format-count="formatCount" />
 
         <Card class="overflow-hidden border-none bg-card shadow-none">
           <CardHeader class="pb-4">
@@ -628,6 +630,7 @@ import type { ChartConfig } from '@shadcn/components/ui/chart'
 import { Spinner } from '@shadcn/components/ui/spinner'
 import type { UsageDashboardCalendarDay, UsageDashboardData } from '@shared/types/agent-interface'
 import { createSessionClient } from '@api/SessionClient'
+import AnalysisCheckStatsCard from './AnalysisCheckStatsCard.vue'
 import UsageNostalgiaCard from './control-center/UsageNostalgiaCard.vue'
 
 type CalendarDayView = UsageDashboardCalendarDay & {
@@ -665,6 +668,7 @@ const isLoading = shallowRef(true)
 const isRetryingRtk = shallowRef(false)
 const errorMessage = shallowRef('')
 const dashboard = shallowRef<UsageDashboardData | null>(null)
+const analysisCheckStatsRef = shallowRef<InstanceType<typeof AnalysisCheckStatsCard> | null>(null)
 const calendarTooltip = shallowRef<CalendarTooltipState | null>(null)
 const calendarTooltipPosition = shallowRef({ x: 0, y: 0 })
 const documentVisibility = useDocumentVisibility()
@@ -910,6 +914,10 @@ const categoryBreakdownCard = computed(() => {
     }))
   }
 })
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([loadDashboard(), analysisCheckStatsRef.value?.refresh()])
+}
 
 async function loadDashboard(): Promise<void> {
   if (!isDashboardMounted) {

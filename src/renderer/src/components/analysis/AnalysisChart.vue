@@ -3,6 +3,14 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AnalysisRun } from '@shared/analysis'
 import type { ChartKind } from '@shared/analysisStudy'
+import {
+  buildBasicAnalysisView,
+  lineSegments,
+  makeViewAxis,
+  viewAxisLabel,
+  viewLinePositions
+} from '@shared/analysisView'
+import { useThemeStore } from '@/stores/theme'
 type ChartPoint = { id: string; category: string; value: string; exact: string; included?: number }
 const props = defineProps<{
   run: AnalysisRun
@@ -15,44 +23,43 @@ const metric = computed(() => props.metricLabel ?? props.run.measureLabel)
 const chartUnit = computed(() => props.unit ?? props.run.plan.unit)
 const values = computed(() => props.points ?? props.run.values)
 const emit = defineEmits<{ select: [index: number] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const theme = useThemeStore()
 const kind = ref<'bar' | 'line' | 'table'>(
   props.initialKind === 'line' || props.initialKind === 'table' ? props.initialKind : 'bar'
 )
-const numbers = computed(() => values.value.map((value) => Number(value.value)))
-const plottable = computed(() =>
-  values.value.every(
-    (value) =>
-      Number.isFinite(Number(value.value)) &&
-      !(Number(value.value) === 0 && /[1-9]/.test(value.value))
-  )
+const view = computed(() =>
+  buildBasicAnalysisView(kind.value, values.value, {
+    label: metric.value,
+    unit: chartUnit.value,
+    dark: theme.isDark
+  })
 )
-const magnitude = computed(() => Math.max(...numbers.value.map(Math.abs), 1e-300))
-const position = (value: number) =>
-  (value / magnitude.value - extent.value.minimum / magnitude.value) /
-  (extent.value.maximum / magnitude.value - extent.value.minimum / magnitude.value)
-const extent = computed(() => {
-  const minimum = Math.min(0, ...numbers.value)
-  const maximum = Math.max(0, ...numbers.value)
-  return { minimum, maximum: maximum === minimum ? minimum + 1 : maximum }
-})
-const scaleX = (value: number) => 180 + position(value) * 440
-const scaleY = (value: number) => 220 - position(value) * 185
-const lineX = (index: number) => 80 + (index / Math.max(1, values.value.length - 1)) * 540
-const linePoints = computed(() =>
-  numbers.value.map((value, index) => `${lineX(index)},${scaleY(value)}`).join(' ')
+const axis = computed(() =>
+  view.value ? makeViewAxis(values.value.map((value) => value.value)) : null
 )
-const ticks = computed(() =>
-  Array.from(
-    { length: 5 },
-    (_, index) => extent.value.minimum * (1 - index / 4) + extent.value.maximum * (index / 4)
-  )
+const plottable = computed(() => !!axis.value)
+const numbers = computed(() => axis.value?.positions ?? [])
+const zero = computed(() => axis.value?.zero ?? 0)
+const scaleX = (position: number) => 180 + position * 440
+const scaleY = (position: number) => 220 - position * 185
+const horizontal = computed(() => (view.value ? viewLinePositions(view.value) : []))
+const lineX = (index: number) => 80 + (horizontal.value[index] ?? 0) * 540
+const lines = computed(() =>
+  view.value && axis.value
+    ? lineSegments(
+        view.value.chart.points,
+        (index) => lineX(index) + ',' + scaleY(numbers.value[index])
+      )
+        .filter((segment) => segment.length > 1)
+        .map((segment) => segment.join(' '))
+    : []
 )
+const ticks = computed(() => axis.value?.ticks ?? [])
 const label = (index: number) =>
   values.value[index].category ||
   t(props.run.plan.groupBy ? 'analysis.blankGroup' : 'analysis.allRows')
-const tickText = (value: number) =>
-  Number(value.toPrecision(3)).toLocaleString(undefined, { maximumSignificantDigits: 3 })
+const tickText = (value: string) => viewAxisLabel(value, locale.value)
 </script>
 
 <template>
@@ -76,33 +83,38 @@ const tickText = (value: number) =>
     <p class="analysis-muted">
       {{ t(plottable ? 'analysis.chartNotice' : 'analysis.natural.dataOnlyChart') }}
     </p>
-    <div v-if="kind === 'bar' && plottable" class="chart-scroll">
+    <div
+      v-if="kind === 'bar' && plottable"
+      class="chart-scroll"
+      :data-view-version="view?.version"
+      :data-value-unit="view?.axes.y"
+    >
       <svg
         :viewBox="`0 0 800 ${Math.max(160, values.length * 40 + 45)}`"
         role="img"
         :aria-label="`${metric} ${chartUnit}`"
         class="bar-svg"
       >
-        <g v-for="tick in ticks" :key="tick">
+        <g v-for="tick in ticks" :key="tick.position">
           <line
-            :x1="scaleX(tick)"
-            :x2="scaleX(tick)"
+            :x1="scaleX(tick.position)"
+            :x2="scaleX(tick.position)"
             y1="15"
             :y2="values.length * 40 + 15"
             class="chart-grid"
           />
           <text
-            :x="scaleX(tick)"
+            :x="scaleX(tick.position)"
             :y="values.length * 40 + 35"
             text-anchor="middle"
             class="chart-tick"
           >
-            {{ tickText(tick) }}
+            {{ tickText(tick.label) }}
           </text>
         </g>
         <line
-          :x1="scaleX(0)"
-          :x2="scaleX(0)"
+          :x1="scaleX(zero)"
+          :x2="scaleX(zero)"
           y1="15"
           :y2="values.length * 40 + 15"
           class="chart-zero"
@@ -122,9 +134,9 @@ const tickText = (value: number) =>
             {{ label(index).length > 16 ? label(index).slice(0, 15) + '…' : label(index) }}
           </text>
           <rect
-            :x="Math.min(scaleX(0), scaleX(numbers[index]))"
+            :x="Math.min(scaleX(zero), scaleX(numbers[index]))"
             :y="index * 40 + 18"
-            :width="Math.max(1, Math.abs(scaleX(numbers[index]) - scaleX(0)))"
+            :width="Math.max(1, Math.abs(scaleX(numbers[index]) - scaleX(zero)))"
             height="23"
             rx="3"
             class="chart-bar"
@@ -133,15 +145,32 @@ const tickText = (value: number) =>
         </g>
       </svg>
     </div>
-    <div v-else-if="kind === 'line' && plottable" class="chart-scroll">
+    <div
+      v-else-if="kind === 'line' && plottable"
+      class="chart-scroll"
+      :data-view-version="view?.version"
+      :data-value-unit="view?.axes.y"
+    >
       <svg viewBox="0 0 800 265" role="img" :aria-label="t('analysis.line')" class="line-svg">
-        <g v-for="tick in ticks" :key="tick">
-          <line x1="80" x2="620" :y1="scaleY(tick)" :y2="scaleY(tick)" class="chart-grid" />
-          <text x="65" :y="scaleY(tick) + 4" text-anchor="end" class="chart-tick">
-            {{ tickText(tick) }}
+        <g v-for="tick in ticks" :key="tick.position">
+          <line
+            x1="80"
+            x2="620"
+            :y1="scaleY(tick.position)"
+            :y2="scaleY(tick.position)"
+            class="chart-grid"
+          />
+          <text x="65" :y="scaleY(tick.position) + 4" text-anchor="end" class="chart-tick">
+            {{ tickText(tick.label) }}
           </text>
         </g>
-        <polyline :points="linePoints" fill="none" class="chart-line" />
+        <polyline
+          v-for="(segment, index) in lines"
+          :key="index"
+          :points="segment"
+          fill="none"
+          class="chart-line"
+        />
         <g
           v-for="(value, index) in values"
           :key="value.id"

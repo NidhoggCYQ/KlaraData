@@ -24,3 +24,4 @@
 - Target routine PRs to `dev`; only release branches target `main`.
 - Assess scope first; use SDD only for large features or complex changes, never small local work.
 - For UI changes, include concise BEFORE/AFTER ASCII layouts in the PR.
+- On Windows, always pass `windowsHide: true` to every `child_process` call in `src/main`, `scripts`, and `test`, and prefer batching necessary shell commands to avoid flashing console windows during development.

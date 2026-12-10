@@ -180,7 +180,7 @@ function runPackagePlugin(
       ...purposeArgs,
       pluginDir
     ],
-    {
+    { windowsHide: true,
       cwd: ROOT,
       encoding: 'utf8',
       env: {

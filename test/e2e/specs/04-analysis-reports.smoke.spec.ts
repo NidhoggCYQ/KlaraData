@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import * as XLSX from 'xlsx'
+import { unzipSync } from 'fflate'
 import pdfParse from 'pdf-parse-new'
 import { test, expect } from '../fixtures/electronApp'
 import { waitForAppReady } from '../helpers/wait'
@@ -26,7 +27,15 @@ test('Published answer -> frozen A4/16:9 PDF -> complete evidence, retry, cancel
     ['合成区域01-长中文标签', null],
     ...Array.from({ length: 64 }, (_, index) => [
       `合成区域${String(index + 2).padStart(2, '0')}-长中文标签`,
-      index === 63 ? -2.05 : index === 0 ? 0 : index + 2
+      index === 63
+        ? -2.05
+        : index === 0
+          ? 0
+          : index === 1
+            ? '9007199254740993'
+            : index === 2
+              ? '0.0000000001'
+              : index + 2
     ])
   ]
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), '销售明细')
@@ -224,6 +233,84 @@ test('Published answer -> frozen A4/16:9 PDF -> complete evidence, retry, cancel
       { taskId: other.data.id, reportId: a4.id }
     )
     expect(foreign).toEqual({ ok: false, error: 'NOT_FOUND' })
+
+    const secondFile = testInfo.outputPath('second-task.xlsx')
+    await writeFile(secondFile, originalBytes)
+    await app.electronApp.evaluate(({ dialog }, filename) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filename] })
+    }, secondFile)
+    const linked = await app.page.evaluate(
+      (taskId) => window.deepchat.invoke('analysis.sources.pick', { taskId }),
+      other.data.id
+    )
+    if (!linked.ok) throw new Error(linked.error)
+    const otherSource = linked.data.sources[0]
+    const oldSource = task.sources[0]
+    await app.page.getByTestId('artifact-center-button').click()
+    const center = app.page.getByTestId('analysis-artifact-center')
+    await expect(center.getByTestId('artifact-row-' + otherSource.id)).toContainText(
+      '另一个合成任务'
+    )
+    await expect(center.getByTestId('artifact-row-' + oldSource.id)).toHaveAttribute(
+      'data-artifact-status',
+      'missing'
+    )
+    await center.getByTestId('artifact-search').fill('另一个合成任务')
+    await expect(center.getByTestId('artifact-row-' + oldSource.id)).toHaveCount(0)
+    await expect(center.getByTestId('artifact-row-' + otherSource.id)).toContainText(
+      'second-task.xlsx'
+    )
+    await center.getByTestId('artifact-search').fill('区域销售核对')
+    await center.getByTestId('artifact-purpose').selectOption('a4')
+    await expect(center.getByTestId('artifact-row-' + a4.id)).toHaveAttribute(
+      'data-artifact-status',
+      'ready'
+    )
+    await expect(center.getByTestId('artifact-row-' + slides.id)).toHaveCount(0)
+    await center.screenshot({ path: testInfo.outputPath('workbench-artifact-center.png') })
+    const zipPath = testInfo.outputPath('frozen-report-evidence.zip')
+    await app.electronApp.evaluate(({ dialog }, filename) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: filename })
+    }, zipPath)
+    await center.getByTestId('artifact-bundle-' + a4.id).click()
+    await expect(center.getByTestId('artifact-saved')).toContainText(zipPath)
+    const zip = unzipSync(await readFile(zipPath))
+    expect(Object.keys(zip).sort()).toEqual([
+      'evidence.json',
+      'inputs.json',
+      'manifest.json',
+      'report.pdf',
+      'results.xlsx'
+    ])
+    const manifest = JSON.parse(Buffer.from(zip['manifest.json']).toString())
+    expect(manifest).toMatchObject({
+      version: 'semapath-report-evidence/1',
+      reportId: a4.id,
+      taskId: task.id,
+      snapshotSha256: a4.snapshotHash
+    })
+    for (const file of manifest.files) {
+      expect(zip[file.id].byteLength).toBe(file.bytes)
+      expect(createHash('sha256').update(zip[file.id]).digest('hex')).toBe(file.sha256)
+    }
+    expect(Buffer.from(zip['report.pdf'])).toEqual(
+      await readFile(testInfo.outputPath('frozen-report-a4-repaired.pdf'))
+    )
+    expect(Buffer.from(zip['evidence.json'])).toEqual(evidence)
+    const detail = JSON.parse(Buffer.from(zip['inputs.json']).toString())
+    expect(detail.runs[0].values[0]).toEqual({
+      valueId: frozen.runs[0].values[0].id,
+      inputs: frozen.runs[0].values[0].inputs
+    })
+    const exact = XLSX.read(zip['results.xlsx'], { type: 'array' }).Sheets['精确结果']
+    expect(exact.D2).toMatchObject({ t: 's', v: '0.3' })
+    expect(exact.E2).toMatchObject({ t: 's', v: '0.3' })
+    expect(exact.E66).toMatchObject({ t: 's', v: '-2.05' })
+    expect(exact.E4).toMatchObject({ t: 's', v: '9007199254740993' })
+    expect(exact.E5).toMatchObject({ t: 's', v: '0.0000000001' })
+    await center.getByTestId('artifact-open-' + a4.id).click()
+    await expect(app.page.getByTestId('analysis-reports')).toBeVisible()
+    await expect(app.page.getByTestId('report-' + a4.id)).toHaveClass(/report-active/)
     await app.page.locator('.analysis-main').evaluate((element) => {
       element.scrollTop = 0
     })

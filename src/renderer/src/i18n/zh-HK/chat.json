@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " 等 {count} 個",
     "unnamedFile": "未命名文件",
     "audioInputUnsupportedTitle": "目前模型不支援音訊附件",
-    "audioInputUnsupportedDescription": "模型 {model} 不支援音訊輸入，已忽略 {count} 個音訊附件。"
+    "audioInputUnsupportedDescription": "模型 {model} 不支援音訊輸入，已忽略 {count} 個音訊附件。",
+    "fileUploadReason": {
+      "empty": "檔案內容為空",
+      "tooLarge": "檔案大小超出 30MB 限制",
+      "unsupported": "不支援的附件檔案類型",
+      "corrupted": "檔案內容損毀或格式無效",
+      "unreadable": "檔案不存在或無法讀取"
+    }
   },
   "pendingInput": {
     "resume": "繼續佇列",
@@ -342,7 +349,9 @@
     }
   },
   "newThread": {
-    "title": "建構與探索"
+    "title": "建構與探索",
+    "subtitle": "讨论想法、处理资料，或从数据里找到答案。",
+    "footerHint": "直接开始对话，也可以添加文件或连接数据。"
   },
   "permissionMode": {
     "default": "預設權限",

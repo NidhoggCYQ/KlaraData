@@ -85,7 +85,7 @@ export class FloatingChatWindow {
         icon: iconFile,
         vibrancy: platform.isMacOS ? 'under-window' : undefined,
         visualEffectState: platform.isMacOS ? 'followWindow' : undefined,
-        backgroundMaterial: platform.isWindows ? 'mica' : undefined,
+        backgroundColor: platform.isWindows ? '#0a0a0a' : undefined,
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,

@@ -100,6 +100,27 @@
     "defaultModel": {
       "title": "Standardmodell",
       "chatModel": "Standard-Chatmodell"
+    },
+    "loggingAudit": {
+      "title": "Local Profile Isolation & Privacy Log Audit",
+      "policyDescription": "Main-process JSONL logs enforce a strict v1 allowlist schema without free-form payload text, and request previews mask auth headers and API keys.",
+      "refresh": "Re-check",
+      "loadError": "Unable to load local logging and directory diagnostics.",
+      "profileIsolation": "Profile isolation",
+      "isolatedOk": "Isolated inside current app profile",
+      "isolatedAttention": "Directory boundary requires attention",
+      "privacyMode": "Privacy mode",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "userDataDir": "Local profile directory",
+      "logsDir": "Local log directory",
+      "fileMissing": "Not created yet",
+      "fileSummary": "{size} · {valid} valid · {invalid} invalid · {sensitive} sensitive hit(s)",
+      "status": {
+        "clean": "Verified",
+        "empty": "No logs yet",
+        "attention": "Needs attention"
+      }
     }
   },
   "ocr": {
@@ -942,7 +963,35 @@
         "outputTokens": "Gefilterte Ausgabe"
       }
     },
-    "unavailable": "Nicht verfügbar"
+    "unavailable": "Nicht verfügbar",
+    "analysisChecks": {
+      "title": "Task Integrity Checks",
+      "description": "Summary of scheduled and manual integrity checks across tasks in this profile.",
+      "scheduledBadge": "{count} scheduled",
+      "activeBadge": "{count} running",
+      "empty": "No scheduled checks or check runs recorded in this profile yet. Configure daily checks or run a check from Task Files.",
+      "loadError": "Unable to load task check statistics. Please refresh and try again.",
+      "taskCounts": "{total} runs · {completed} passed · {failed} issues · {cancelled} cancelled",
+      "lastRunAt": "Last run {time}",
+      "neverRun": "Not run yet",
+      "historyTitle": "Check history · {task}",
+      "historyEmpty": "No check runs recorded for this task yet.",
+      "summary": {
+        "totalRuns": "Total runs",
+        "completedRuns": "Passed",
+        "failedRuns": "Needs attention",
+        "cancelledRuns": "Cancelled"
+      },
+      "schedule": {
+        "enabled": "Daily {time}",
+        "paused": "Paused ({time})",
+        "manualOnly": "Manual only"
+      },
+      "actions": {
+        "viewHistory": "View history",
+        "hideHistory": "Hide history"
+      }
+    }
   },
   "modelConfigItem": {
     "chatFallbackWarning": "Schwache Agent-Fähigkeit: unterstützt nur legacy fallback Tool-Aufrufe",
@@ -2028,7 +2077,8 @@
       "cache": "Cache",
       "subscriptions": "Abonnements",
       "auth": "Autorisierung",
-      "copy": "Diagnose kopieren"
+      "copy": "Diagnose kopieren",
+      "lastError": "Last error"
     }
   },
   "about": {
@@ -3281,7 +3331,9 @@
     "agentScopeUnsupported": "Agentenspezifische Erweiterungen sind nur für DeepChat-Agenten verfügbar.",
     "scopeGlobalPlugins": "Diese Seite ist app-weit: Installation, Aktivierung und Prozessstatus offizieller Plugins gelten für alle DeepChat-Agenten.",
     "scopeCurrentAgent": "Diese Seite ist Agent-Richtlinie: Änderungen betreffen nur die Skills/MCP-Verfügbarkeit von „{agent}“, nicht die globalen Installationen.",
-    "currentAgentFallback": "aktueller Agent"
+    "currentAgentFallback": "aktueller Agent",
+    "backToWorkbench": "Back to Workbench",
+    "openSettingsSecurity": "Credentials & Permissions"
   },
   "debug": {
     "description": "Nur für die Entwicklung bestimmte Werkzeuge zur Vorschau von Mock-Zuständen und geführten Abläufen.",

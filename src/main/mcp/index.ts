@@ -1141,13 +1141,16 @@ export class McpService implements McpServicePort {
     const { name: serverName, config } = await this.requireServerById(serverId)
     const auth = this.mcpOAuthManager.getStatus(serverName, config)
     const client = this.serverManager.getClient(serverName)
-    const lastError = this.serverManager.getServerLastError(serverName)?.slice(0, 2048)
+    const managerLastError = this.serverManager.getServerLastError(serverName)?.slice(0, 2048)
     if (client) {
+      const clientDiagnostics = client.getDiagnostics(auth)
+      const lastError = managerLastError ?? clientDiagnostics.lastError
       return {
-        ...client.getDiagnostics(auth),
+        ...clientDiagnostics,
         ...(lastError ? { lastError } : {})
       }
     }
+    const lastError = managerLastError
 
     let authorizationExtensions: string[] = []
     try {
@@ -1597,6 +1600,15 @@ export class McpService implements McpServicePort {
 
     const activeClients = await this.serverManager.getActiveClients()
     const servers = await this.mcpSettings.getMcpServers()
+    for (const [serverName, serverConfig] of Object.entries(servers)) {
+      if (
+        serverConfig.serverId &&
+        !this.pluginRuntimeSupervisor.ownsServer(serverName) &&
+        !this.isPluginOwnedServerConfig(serverConfig)
+      ) {
+        this.revokeMcpAppsByServer(serverConfig.serverId)
+      }
+    }
     for (const client of activeClients) {
       if (this.pluginRuntimeSupervisor.ownsServer(client.serverName)) {
         continue
@@ -1611,6 +1623,7 @@ export class McpService implements McpServicePort {
         console.error(`[MCP] Failed to stop server ${client.serverName}:`, error)
       }
     }
+    this.handleRegistryChanged()
   }
 
   /**

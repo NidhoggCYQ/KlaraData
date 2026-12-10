@@ -20,6 +20,7 @@ export type FileExecutionRecord = {
   skillStatus: 'loaded' | 'not_loaded'
   inputs: Array<z.infer<typeof FileExecutionCapturedInputSchema> & { path: string }>
   delivery?: FileExecutionDelivery
+  background?: { processId?: string; cursor: number; tail: string }
 }
 export class FileExecutionsTable extends BaseTable {
   constructor(db: Database.Database) {

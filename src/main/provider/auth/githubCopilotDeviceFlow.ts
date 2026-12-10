@@ -409,11 +409,11 @@ export class GitHubCopilotDeviceFlow {
 
           if (process.platform === 'win32') {
             // First try using explorer command
-            exec(`explorer "${url}"`, (error) => {
+            exec(`explorer "${url}"`, { windowsHide: true }, (error) => {
               if (error) {
                 console.error('Explorer command failed:', error)
                 // If explorer fails, try using start command
-                exec(`start "" "${url}"`, (startError) => {
+                exec(`start "" "${url}"`, { windowsHide: true }, (startError) => {
                   if (startError) {
                     console.error('Start command failed:', startError)
                     // Use a safer method for clipboard operations

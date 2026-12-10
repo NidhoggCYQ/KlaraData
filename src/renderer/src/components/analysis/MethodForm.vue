@@ -58,8 +58,11 @@ const text = (value: { zh: string; en: string }) =>
 const choices = computed<ChartKind[]>(() => {
   switch (method.value) {
     case 'cycle-analysis':
-      return ['line', 'bar', 'table']
+      return ['line', 'bar', 'rank_change', 'table']
     case 'structure-analysis':
+      return state.seriesBy
+        ? ['bar', 'stacked', 'percent_stacked', 'heatmap', 'sankey', 'table']
+        : ['bar', 'waterfall', 'pie', 'donut', 'sankey', 'table']
     case 'mece-decomposition':
       return state.seriesBy
         ? ['bar', 'stacked', 'percent_stacked', 'heatmap', 'table']
@@ -80,8 +83,8 @@ const choices = computed<ChartKind[]>(() => {
       return state.sizeMeasure ? ['scatter', 'bubble', 'table'] : ['scatter', 'table']
     case 'metric-decomposition':
       return state.identity === 'sum'
-        ? ['bar', 'waterfall', 'stacked', 'percent_stacked', 'table']
-        : ['bar', 'table']
+        ? ['bar', 'waterfall', 'stacked', 'percent_stacked', 'gauge', 'table']
+        : ['bar', 'gauge', 'table']
     case 'funnel-analysis':
       return state.funnelMode === 'duration' ? ['bar', 'line', 'table'] : ['funnel', 'bar', 'table']
     default:
@@ -100,6 +103,9 @@ const paired = computed(
 const classification = computed(() =>
   ['structure-analysis', 'label-analysis', 'mece-decomposition'].includes(method.value)
 )
+const ranking = computed(() => chart.value === 'rank_change')
+const sankey = computed(() => chart.value === 'sankey')
+const gauge = computed(() => chart.value === 'gauge')
 watchEffect(() => {
   if (!method.value) {
     model.value = undefined
@@ -108,9 +114,9 @@ watchEffect(() => {
   }
   const input: Record<string, unknown> = { method: method.value, chart: chart.value }
   if (state.observationBy) input.observationBy = state.observationBy
-  if (classification.value) {
+  if (classification.value || ranking.value) {
     if (state.seriesBy) input.seriesBy = state.seriesBy
-    if (state.useRules) {
+    if (classification.value && !sankey.value && state.useRules) {
       input.rules = rules.value.map((rule) => ({
         label: rule.label,
         conditions: [
@@ -141,7 +147,8 @@ watchEffect(() => {
     }
     if (method.value === 'correlation-analysis') input.correlation = state.correlation
   }
-  if (method.value === 'metric-decomposition') {
+  if (gauge.value) input.secondMeasure = state.secondMeasure
+  else if (method.value === 'metric-decomposition') {
     input.factors = state.factors
     input.identity = state.identity
     input.ruleBasis = state.ruleBasis
@@ -154,15 +161,22 @@ watchEffect(() => {
     input.windowComplete = state.windowComplete
   }
   const parsed = StudyPlanSchema.safeParse(input)
-  const needsGroup = (classification.value && !state.useRules) || method.value === 'cycle-analysis'
+  const needsGroup =
+    (classification.value && (!state.useRules || sankey.value)) || method.value === 'cycle-analysis'
   const needsBasis =
     !!input.thresholds ||
     !!input.boundaries ||
     !!input.rules ||
-    ['metric-decomposition', 'funnel-analysis'].includes(method.value)
+    (!gauge.value && ['metric-decomposition', 'funnel-analysis'].includes(method.value))
   const valid =
     parsed.success &&
     (!needsGroup || !!props.groupBy) &&
+    (!(ranking.value || sankey.value) || (!!state.seriesBy && state.seriesBy !== props.groupBy)) &&
+    (!gauge.value ||
+      (props.operation === 'sum' &&
+        !!props.measure &&
+        !!state.secondMeasure &&
+        state.secondMeasure !== props.measure)) &&
     (!needsBasis || !!state.ruleBasis.trim()) &&
     (!['structure-analysis', 'mece-decomposition'].includes(method.value) ||
       ['sum', 'count'].includes(props.operation)) &&
@@ -192,7 +206,15 @@ watchEffect(() => {
       </select></label
     >
     <template v-if="method">
-      <p class="analysis-muted">{{ text(METHOD_RULES[method].requirements) }}</p>
+      <p class="analysis-muted">
+        {{
+          sankey
+            ? t('analysis.methods.sankeyInput')
+            : gauge
+              ? t('analysis.methods.gaugeInput')
+              : text(METHOD_RULES[method].requirements)
+        }}
+      </p>
       <div class="method-fields">
         <label
           >{{ t('analysis.chart')
@@ -248,8 +270,15 @@ watchEffect(() => {
             >{{ t('analysis.methods.sizeUnit')
             }}<input v-model="state.sizeUnit" maxlength="30" :disabled="busy" /></label
         ></template>
-        <label v-if="classification"
-          >{{ t('analysis.methods.series')
+        <label v-if="classification || ranking"
+          >{{
+            t(
+              ranking
+                ? 'analysis.methods.rankGroup'
+                : sankey
+                  ? 'analysis.methods.flowTo'
+                  : 'analysis.methods.series'
+            )
           }}<select v-model="state.seriesBy" data-testid="method-series" :disabled="busy">
             <option value="">{{ t('analysis.methods.none') }}</option>
             <option v-for="c in columns" :key="c.key" :value="c.key">
@@ -303,7 +332,16 @@ watchEffect(() => {
             <option value="spearman">Spearman ρ</option>
           </select></label
         >
-        <template v-if="method === 'metric-decomposition'"
+        <label v-if="gauge"
+          >{{ t('analysis.methods.gaugeTarget') }}
+          <select v-model="state.secondMeasure" data-testid="method-gauge-target" :disabled="busy">
+            <option value="" disabled>{{ t('analysis.selectMeasure') }}</option>
+            <option v-for="c in columns" :key="c.key" :value="c.key">
+              {{ c.key }} · {{ c.label }}
+            </option>
+          </select>
+        </label>
+        <template v-else-if="method === 'metric-decomposition'"
           ><label
             >{{ t('analysis.methods.identity')
             }}<select v-model="state.identity" data-testid="method-identity" :disabled="busy">
@@ -358,7 +396,7 @@ watchEffect(() => {
           :disabled="busy"
         />{{ t('analysis.methods.windowComplete') }}</label
       >
-      <template v-if="classification"
+      <template v-if="classification && !sankey"
         ><label class="method-checkbox"
           ><input
             v-model="state.useRules"
@@ -426,8 +464,8 @@ watchEffect(() => {
           state.boundaries ||
           state.thresholdX ||
           state.thresholdY ||
-          (classification && state.useRules) ||
-          method === 'metric-decomposition' ||
+          (classification && !sankey && state.useRules) ||
+          (method === 'metric-decomposition' && !gauge) ||
           method === 'funnel-analysis'
         "
         >{{ t('analysis.methods.basis')

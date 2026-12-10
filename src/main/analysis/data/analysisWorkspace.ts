@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3-multiple-ciphers'
 import { BaseTable } from '@/data/baseTable'
 import type { AnalysisToolRecord } from '@shared/analysisWorkspace'
+import type { AnalysisErrorCode } from '@shared/analysis'
 
 export type AnalysisSessionLink = { taskId: string; sessionId: string }
 export class AnalysisSessionsTable extends BaseTable {
@@ -106,12 +107,26 @@ export class AnalysisToolOperationsTable extends BaseTable {
         new Date().toISOString()
       )
   }
-  finish(id: string, state: 'succeeded' | 'failed', result: string | null, error: string | null) {
-    this.db
+  finish(
+    id: string,
+    state: Exclude<AnalysisToolRecord['state'], 'running'>,
+    result: string | null,
+    error: string | null
+  ) {
+    return this.db
       .prepare(
         "UPDATE replica_analysis_tool_operations SET state=?,finished_at=?,result_json=?,error=? WHERE id=? AND state='running'"
       )
       .run(state, new Date().toISOString(), result, error, id)
+  }
+  finishFailure(id: string, code: AnalysisErrorCode) {
+    const state =
+      code === 'ANALYSIS_TOOL_INTERRUPTED'
+        ? 'interrupted'
+        : code.endsWith('_CANCELLED')
+          ? 'cancelled'
+          : 'failed'
+    return this.finish(id, state, null, code)
   }
   interruptOpen() {
     this.db

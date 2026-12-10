@@ -3,13 +3,17 @@ import { PbiProvenanceSchema } from './analysisPowerBi'
 import { AcquisitionOriginSchema } from './analysisAcquisition'
 import { FileExecutionOriginSchema } from './analysisFileExecution'
 
+export const SqlDialectSchema = z.enum(['mysql', 'postgres'])
+export type SqlDialect = z.infer<typeof SqlDialectSchema>
 export const SqlConnectionInputSchema = z
   .object({
     id: z.string().uuid().optional(),
+    dialect: SqlDialectSchema.optional(),
     name: z.string().trim().min(1).max(100),
     host: z.string().trim().min(1).max(255),
     port: z.number().int().min(1).max(65535),
     database: z.string().trim().min(1).max(100),
+    schema: z.string().trim().min(1).max(100).optional(),
     user: z.string().trim().min(1).max(100),
     password: z.string().max(4096).optional(),
     tls: z.boolean()
@@ -74,7 +78,7 @@ export const OriginParentSchema = z
     name: z.string(),
     sha256: z.string(),
     sheet: z.string(),
-    kind: z.enum(['file', 'mysql', 'join', 'powerbi', 'file_execution']),
+    kind: z.enum(['file', 'mysql', 'postgres', 'join', 'powerbi', 'file_execution']),
     fileExecution: FileExecutionOriginSchema.optional(),
     query: z.string().optional(),
     database: z.string().optional(),
@@ -92,7 +96,7 @@ export const SourceOriginSchema = z
   .object({
     acquisition: AcquisitionOriginSchema.optional(),
     version: z.literal('dataset/1'),
-    kind: z.enum(['mysql', 'join', 'powerbi', 'file_execution']),
+    kind: z.enum(['mysql', 'postgres', 'join', 'powerbi', 'file_execution']),
     fileExecution: FileExecutionOriginSchema.optional(),
     title: z.string(),
     createdAt: z.string(),

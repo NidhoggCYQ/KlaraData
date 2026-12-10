@@ -160,6 +160,21 @@ export class CronJobsRepository {
     return toCronJobRun(this.database.cronJobRunsTable.updateOutput(id, input))
   }
 
+  finishAnalysisCheck(
+    id: string,
+    status: 'completed' | 'failed' | 'cancelled',
+    output: string | null,
+    error: string | null
+  ): CronJobRun | null {
+    return this.database.getDatabase().transaction(() => {
+      if (this.getRun(id)?.status !== 'running') return null
+      if (output !== null) this.updateRunOutput(id, { outputPreview: output })
+      if (status === 'completed') return this.markRunCompleted(id)
+      if (status === 'cancelled') return this.markRunCancelled(id, error)
+      return this.markRunFailed(id, error ?? 'unavailable')
+    })()
+  }
+
   markRunCompleted(id: string): CronJobRun {
     return toCronJobRun(this.database.cronJobRunsTable.markCompleted(id))
   }
@@ -186,6 +201,21 @@ export class CronJobsRepository {
 
   listRunsByJob(jobId: string, limit?: number): CronJobRun[] {
     return this.database.cronJobRunsTable.listByJob(jobId, limit).map(toCronJobRun)
+  }
+
+  summarizeRunsByJobs(jobIds: string[]) {
+    return this.database.cronJobRunsTable.summarizeByJobIds(jobIds).map((row) => ({
+      jobId: row.job_id,
+      total: Number(row.total) || 0,
+      completed: Number(row.completed) || 0,
+      failed: Number(row.failed) || 0,
+      cancelled: Number(row.cancelled) || 0,
+      active: Number(row.active) || 0
+    }))
+  }
+
+  listLatestRunsByJobs(jobIds: string[]): CronJobRun[] {
+    return this.database.cronJobRunsTable.listLatestByJobIds(jobIds).map(toCronJobRun)
   }
 
   recordDelivery(input: {

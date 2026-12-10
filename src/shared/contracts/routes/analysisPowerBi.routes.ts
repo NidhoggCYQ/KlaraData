@@ -12,7 +12,10 @@ import {
   PbiSchemaSchema,
   PbiTableSchema,
   PbiQuerySchema,
-  PbiProgressSchema
+  PbiProgressSchema,
+  PbiMeasureDraftSchema,
+  PbiMeasureGovernanceStateSchema,
+  PbiMeasureProposalSchema
 } from '../../analysisPowerBi'
 const task = z.object({ taskId: z.string().uuid() }),
   request = task.extend({ requestId: z.string().uuid() }),
@@ -92,6 +95,59 @@ export const pbiCancelRoute = defineRouteContract({
   input: request,
   output: result(z.boolean())
 })
+export const pbiMeasureStateRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.state',
+  input: task,
+  output: result(PbiMeasureGovernanceStateSchema)
+})
+export const pbiMeasurePolicyRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.policy',
+  input: task.extend({ enabled: z.boolean() }),
+  output: result(PbiMeasureGovernanceStateSchema)
+})
+export const pbiMeasureProposeRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.propose',
+  input: task.extend({
+    bindingId: z.string().uuid(),
+    schema: PbiSchemaSchema,
+    draft: PbiMeasureDraftSchema
+  }),
+  output: result(PbiMeasureProposalSchema)
+})
+export const pbiMeasureApproveRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.approve',
+  input: task.extend({
+    proposalId: z.string().uuid(),
+    diffSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    reviewerNote: z.string().max(1000).default('')
+  }),
+  output: result(PbiMeasureProposalSchema)
+})
+export const pbiMeasureRejectRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.reject',
+  input: task.extend({
+    proposalId: z.string().uuid(),
+    reviewerNote: z.string().max(1000).default('')
+  }),
+  output: result(PbiMeasureProposalSchema)
+})
+export const pbiMeasureApplyRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.apply',
+  input: request.extend({
+    proposalId: z.string().uuid(),
+    approvalToken: z.string().regex(/^[a-f0-9]{64}$/),
+    schema: PbiSchemaSchema
+  }),
+  output: result(PbiMeasureProposalSchema)
+})
+export const pbiMeasureRollbackRoute = defineRouteContract({
+  name: 'analysis.pbi.measures.rollback',
+  input: request.extend({
+    proposalId: z.string().uuid(),
+    reviewerNote: z.string().max(1000).default('')
+  }),
+  output: result(PbiMeasureProposalSchema)
+})
 export const analysisPowerBiRoutes = [
   pbiAuthRoute,
   pbiConfigureRoute,
@@ -106,7 +162,14 @@ export const analysisPowerBiRoutes = [
   pbiPreviewRoute,
   pbiQueryRoute,
   pbiStatusRoute,
-  pbiCancelRoute
+  pbiCancelRoute,
+  pbiMeasureStateRoute,
+  pbiMeasurePolicyRoute,
+  pbiMeasureProposeRoute,
+  pbiMeasureApproveRoute,
+  pbiMeasureRejectRoute,
+  pbiMeasureApplyRoute,
+  pbiMeasureRollbackRoute
 ] as const
 export const ANALYSIS_POWERBI_ROUTE_CATALOG = {
   [pbiAuthRoute.name]: pbiAuthRoute,
@@ -122,5 +185,12 @@ export const ANALYSIS_POWERBI_ROUTE_CATALOG = {
   [pbiPreviewRoute.name]: pbiPreviewRoute,
   [pbiQueryRoute.name]: pbiQueryRoute,
   [pbiStatusRoute.name]: pbiStatusRoute,
-  [pbiCancelRoute.name]: pbiCancelRoute
+  [pbiCancelRoute.name]: pbiCancelRoute,
+  [pbiMeasureStateRoute.name]: pbiMeasureStateRoute,
+  [pbiMeasurePolicyRoute.name]: pbiMeasurePolicyRoute,
+  [pbiMeasureProposeRoute.name]: pbiMeasureProposeRoute,
+  [pbiMeasureApproveRoute.name]: pbiMeasureApproveRoute,
+  [pbiMeasureRejectRoute.name]: pbiMeasureRejectRoute,
+  [pbiMeasureApplyRoute.name]: pbiMeasureApplyRoute,
+  [pbiMeasureRollbackRoute.name]: pbiMeasureRollbackRoute
 }

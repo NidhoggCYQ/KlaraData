@@ -72,6 +72,7 @@ export type FileExecutionRequest = {
   cwd: string
   inputs: FileExecutionInput[]
   activeSkillNames: string[]
+  background?: boolean
 }
 export type FileExecutionDelivery = {
   executionId: string
@@ -85,9 +86,34 @@ export type FileExecutionPreparation = {
   env: Record<string, string>
   cached?: FileExecutionDelivery
 }
+export const AnalysisFileJobSchema = z.object({
+  id: z.string().uuid(),
+  state: z.enum(['prepared', 'running', 'ready', 'failed', 'interrupted']),
+  startedAt: z.string(),
+  finishedAt: z.string().optional(),
+  logCursor: z.number().int().nonnegative(),
+  issue: z.string().optional(),
+  sources: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      sha256: sha,
+      tableIndex: z.number().int().nonnegative()
+    })
+  )
+})
+export const AnalysisFileJobLogSchema = z.object({
+  start: z.number().int().nonnegative(),
+  next: z.number().int().nonnegative(),
+  output: z.string(),
+  truncated: z.boolean()
+})
+export type AnalysisFileJob = z.infer<typeof AnalysisFileJobSchema>
+
 export interface FileExecutionPort {
   prepare(request: FileExecutionRequest, signal?: AbortSignal): Promise<FileExecutionPreparation>
-  started(sessionId: string, id: string): void
+  started(sessionId: string, id: string, cwd?: string): void
+  backgroundStarted?(sessionId: string, id: string, processId: string): void
   finish(
     sessionId: string,
     id: string,

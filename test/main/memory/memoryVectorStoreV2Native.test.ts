@@ -105,10 +105,7 @@ async function runCrashWorker(mode: string, paths: MemoryVectorStorePaths): Prom
   const child = spawn(
     process.execPath,
     [CRASH_WORKER, mode, JSON.stringify(paths), JSON.stringify(V2_FORMAT_PLAN)],
-    {
-      cwd: PROJECT_ROOT,
-      stdio: ['ignore', 'ignore', 'pipe']
-    }
+    { windowsHide: true, cwd: PROJECT_ROOT, stdio: ['ignore', 'ignore', 'pipe'] }
   )
   let stderr = ''
   child.stderr.setEncoding('utf8')
@@ -312,7 +309,7 @@ describe('MemoryVectorStore v2 native crash recovery', () => {
           JSON.stringify(V2_FORMAT_PLAN),
           JSON.stringify(createLegacyHoldStatements(paths))
         ],
-        { cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+        { windowsHide: true, cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
       )
       try {
         await waitForReady(child)
@@ -349,7 +346,7 @@ describe('MemoryVectorStore v2 native crash recovery', () => {
           JSON.stringify(V2_FORMAT_PLAN),
           JSON.stringify(createLegacyHoldStatements(paths))
         ],
-        { cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+        { windowsHide: true, cwd: PROJECT_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
       )
       try {
         await waitForReady(child)

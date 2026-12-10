@@ -732,9 +732,19 @@ defineExpose({
       <div v-if="selectedDetailServer" class="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
         <div class="flex flex-wrap gap-2">
           <DcStatusPill
-            :status="selectedDetailServer.isRunning ? 'running' : 'stopped'"
+            :status="
+              selectedDetailServer.errorMessage
+                ? 'error'
+                : selectedDetailServer.isRunning
+                  ? 'running'
+                  : 'stopped'
+            "
             :label="
-              selectedDetailServer.isRunning ? t('settings.mcp.running') : t('settings.mcp.stopped')
+              selectedDetailServer.errorMessage
+                ? t('settings.mcp.error')
+                : selectedDetailServer.isRunning
+                  ? t('settings.mcp.running')
+                  : t('settings.mcp.stopped')
             "
           />
           <DcStatusPill
@@ -745,6 +755,15 @@ defineExpose({
                 : t('settings.mcp.customServers')
             "
           />
+        </div>
+
+        <div
+          v-if="selectedDetailServer.errorMessage"
+          role="alert"
+          data-testid="mcp-detail-error"
+          class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive break-all"
+        >
+          {{ selectedDetailServer.errorMessage }}
         </div>
 
         <div class="grid gap-2 sm:grid-cols-3">
@@ -784,6 +803,14 @@ defineExpose({
         </div>
 
         <div class="flex flex-wrap gap-2">
+          <DcButton
+            variant="outline"
+            icon="lucide:activity"
+            data-testid="mcp-detail-diagnostics"
+            @click="openDiagnostics(selectedDetailServer.name)"
+          >
+            {{ t('settings.mcp.diagnostics.title') }}
+          </DcButton>
           <DcButton
             variant="outline"
             icon="lucide:settings"
@@ -913,7 +940,7 @@ defineExpose({
     </Dialog>
 
     <Dialog v-model:open="isDiagnosticsOpen">
-      <DialogContent class="w-[92vw] max-w-[620px]">
+      <DialogContent data-testid="mcp-diagnostics-dialog" class="w-[92vw] max-w-[620px]">
         <DialogHeader>
           <DialogTitle>{{ t('settings.mcp.diagnostics.title') }}</DialogTitle>
           <DialogDescription>{{ diagnosticsServerName }}</DialogDescription>
@@ -935,7 +962,19 @@ defineExpose({
             <dt class="text-muted-foreground">
               {{ t('settings.mcp.diagnostics.connectionState') }}
             </dt>
-            <dd>{{ diagnostics.connectionState }}</dd>
+            <dd data-testid="mcp-diagnostics-connection-state">
+              {{ diagnostics.connectionState }}
+              {{ diagnostics.lifecycleStatus ? `· ${diagnostics.lifecycleStatus}` : '' }}
+            </dd>
+            <template v-if="diagnostics.lastError">
+              <dt class="text-muted-foreground">{{ t('settings.mcp.diagnostics.lastError') }}</dt>
+              <dd
+                data-testid="mcp-diagnostics-last-error"
+                class="break-all text-xs text-destructive"
+              >
+                {{ diagnostics.lastError }}
+              </dd>
+            </template>
             <dt class="text-muted-foreground">{{ t('settings.mcp.diagnostics.era') }}</dt>
             <dd>{{ diagnostics.era }} {{ diagnostics.protocolVersion || '' }}</dd>
             <dt class="text-muted-foreground">

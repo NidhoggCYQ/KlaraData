@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { backgroundExecSessionManager } from '@/agent/shared/process/backgroundExecSessionManager'
 import path from 'node:path'
 import * as XLSX from 'xlsx'
 import type { DatabaseConnectionProvider } from '@/data/databaseConnection'
@@ -22,12 +24,18 @@ const guidance =
   'Recorded code output is not business verification or a captured replay environment. Read saved tables and source versions, calculate compatible views, then submit/read/confirm an answer before exporting. Do not rerun side-effecting commands to repair formatting.'
 export class AnalysisFileExecutionService implements FileExecutionPort {
   private readonly completing = new Set<string>()
+  private readonly backgroundObservers = new Map<
+    string,
+    { controller: AbortController; done: Promise<void> }
+  >()
   constructor(
     private readonly deps: {
       connection: DatabaseConnectionProvider
       analysis: AnalysisService
       workspace: AnalysisWorkspaceService
       root: string
+      nodeBinDir?: string
+      background?: Pick<typeof backgroundExecSessionManager, 'log' | 'kill'>
       changed: (taskId: string) => void
     }
   ) {}
@@ -42,8 +50,9 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
     if (!record || record.sessionId !== sessionId) throw new AnalysisError('NOT_FOUND')
     return record
   }
-  private save(record: FileExecutionRecord) {
+  private save(record: FileExecutionRecord, notify = true) {
     this.table.save(record)
+    if (!notify) return
     try {
       this.deps.changed(record.taskId)
     } catch {
@@ -64,11 +73,25 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
       this.deps.workspace.forSession(request.sessionId) ??
       this.deps.workspace.ensureForSession(request.sessionId).id
     const task = this.deps.analysis.get(taskId)
+    if (request.background) {
+      const root = task.projectDir && (await realpath(task.projectDir).catch(() => null))
+      const cwd = await realpath(request.cwd).catch(() => null)
+      if (!root || !cwd) throw new AnalysisError('FILE_JOB_DIRECTORY')
+      const relative = path.relative(root, cwd)
+      if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
+        throw new AnalysisError('FILE_JOB_DIRECTORY')
+    }
     const callKey = fileResultHash(
       JSON.stringify([request.sessionId, request.messageId, request.toolCallId])
     )
     const digest = fileResultHash(
-      JSON.stringify({ taskId, command: request.command, cwd: request.cwd, inputs })
+      JSON.stringify({
+        taskId,
+        command: request.command,
+        cwd: request.cwd,
+        inputs,
+        ...(request.background ? { background: true } : {})
+      })
     )
     const prior = this.table.forCall(callKey)
     if (prior) {
@@ -138,7 +161,8 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
       command: request.command,
       cwd: request.cwd,
       inputs: captured,
-      skillStatus: request.activeSkillNames.includes('xlsx') ? 'loaded' : 'not_loaded'
+      skillStatus: request.activeSkillNames.includes('xlsx') ? 'loaded' : 'not_loaded',
+      ...(request.background ? { background: { cursor: 0, tail: '' } } : {})
     }
     await mkdir(this.directory(id), { recursive: true })
     await writeFile(
@@ -149,19 +173,143 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
     this.save(record)
     return { id, env: this.environment(id) }
   }
-  private environment(id: string) {
+  private environment(id: string): Record<string, string> {
     return {
       PBI_RESULT_PATH: path.join(this.directory(id), 'result.json'),
-      PBI_INPUTS_PATH: path.join(this.directory(id), 'inputs.json')
+      PBI_INPUTS_PATH: path.join(this.directory(id), 'inputs.json'),
+      ...(this.deps.nodeBinDir ? { PATH: this.deps.nodeBinDir } : {})
     }
   }
-  started(sessionId: string, id: string) {
+  started(sessionId: string, id: string, cwd?: string) {
     const record = this.record(sessionId, id)
     if (record.state !== 'prepared') throw new AnalysisError('ANALYSIS_TOOL_REPLAY')
+    if (record.background && (!cwd || path.relative(record.cwd, cwd)))
+      throw new AnalysisError('FILE_JOB_DIRECTORY')
     record.state = 'running'
     record.startedAt = new Date().toISOString()
     this.save(record)
   }
+  private backgroundView(record: FileExecutionRecord) {
+    const log = record.background!
+    return {
+      id: record.id,
+      state: record.state,
+      startedAt: record.startedAt,
+      finishedAt: record.finishedAt,
+      logCursor: log.cursor,
+      issue: record.delivery?.issue,
+      sources: record.delivery?.sources ?? []
+    }
+  }
+  backgroundJobs(taskId: string) {
+    this.deps.analysis.get(taskId)
+    return this.table
+      .list(taskId)
+      .filter((record) => record.background)
+      .map((record) => this.backgroundView(record))
+  }
+  backgroundLog(taskId: string, id: string, from: number) {
+    this.deps.analysis.get(taskId)
+    const record = this.table.get(id)
+    if (!record?.background || record.taskId !== taskId) throw new AnalysisError('NOT_FOUND')
+    const { cursor, tail } = record.background
+    const first = cursor - tail.length
+    const start = Math.max(first, Math.min(from, cursor))
+    return { start, next: cursor, output: tail.slice(start - first), truncated: start > from }
+  }
+  backgroundStarted(sessionId: string, id: string, processId: string) {
+    const record = this.record(sessionId, id)
+    const port = this.deps.background
+    if (
+      !port ||
+      record.state !== 'running' ||
+      !record.background ||
+      this.backgroundObservers.has(id)
+    )
+      throw new AnalysisError('ANALYSIS_TOOL_REPLAY')
+    record.background.processId = processId
+    this.save(record)
+    const controller = new AbortController()
+    const done = this.followBackground(record, processId, port, controller.signal)
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        try {
+          this.failed(sessionId, id, 'process_unavailable')
+        } catch (cause) {
+          logger.warn('[Analysis] Background execution state could not be saved', {
+            id,
+            cause,
+            error
+          })
+        }
+      })
+      .finally(() => this.backgroundObservers.delete(id))
+    this.backgroundObservers.set(id, { controller, done })
+  }
+  private async followBackground(
+    initial: FileExecutionRecord,
+    processId: string,
+    port: NonNullable<AnalysisFileExecutionService['deps']['background']>,
+    signal: AbortSignal
+  ) {
+    while (!signal.aborted) {
+      const record = this.record(initial.sessionId, initial.id)
+      if (record.state !== 'running') return
+      const log = record.background!
+      const chunk = await port.log(record.sessionId, processId, log.cursor, 32768)
+      signal.throwIfAborted()
+      if (chunk.output) {
+        log.cursor += chunk.output.length
+        log.tail = (log.tail + chunk.output).slice(-64 * 1024)
+        this.save(record, false)
+        if (log.cursor < chunk.totalLength) continue
+      } else if (chunk.totalLength > log.cursor) {
+        // The process host can drop output once its quota has been exceeded.
+        log.cursor = chunk.totalLength
+        log.tail = ''
+        this.save(record, false)
+      }
+      if (chunk.status !== 'running') {
+        if (chunk.status === 'killed' && !chunk.timedOut)
+          this.failed(record.sessionId, record.id, 'cancelled')
+        else
+          await this.finish(
+            record.sessionId,
+            record.id,
+            {
+              exitCode: chunk.exitCode ?? null,
+              timedOut: chunk.timedOut ?? false
+            },
+            signal
+          )
+        return
+      }
+      await delay(750, undefined, { signal })
+    }
+  }
+  async cancelBackground(taskId: string, id: string) {
+    this.deps.analysis.get(taskId)
+    const record = this.table.get(id)
+    if (!record?.background || record.taskId !== taskId) throw new AnalysisError('NOT_FOUND')
+    const job = this.backgroundObservers.get(id)
+    if (record.state !== 'running' || !job || !record.background.processId || !this.deps.background)
+      return false
+    job.controller.abort(new AnalysisError('ANALYSIS_CANCELLED'))
+    try {
+      await this.deps.background.kill(record.sessionId, record.background.processId)
+    } finally {
+      await job.done
+      if (this.record(record.sessionId, id).state === 'running')
+        this.failed(record.sessionId, id, 'cancelled')
+    }
+    return this.record(record.sessionId, id).delivery?.issue === 'cancelled'
+  }
+  async stopBackgroundTracking() {
+    const running = [...this.backgroundObservers.values()]
+    for (const job of running) job.controller.abort(new AnalysisError('ANALYSIS_TOOL_INTERRUPTED'))
+    await Promise.all(running.map((job) => job.done))
+  }
+
   failed(sessionId: string, id: string, issue: string): FileExecutionDelivery {
     const record = this.record(sessionId, id)
     if (record.delivery) return record.delivery
@@ -229,12 +377,27 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
         bytes: Buffer.from(data.base64, 'base64'),
         origin: data.origin
       }))
-      const updated = await this.deps.analysis.addSnapshots(
-        record.taskId,
-        payloads,
-        () => this.validateInputs(record),
-        signal
-      )
+      let updated: ReturnType<AnalysisService['get']>
+      for (let attempt = 0; ; attempt++) {
+        try {
+          updated = await this.deps.analysis.addSnapshots(
+            record.taskId,
+            payloads,
+            () => this.validateInputs(record),
+            signal
+          )
+          break
+        } catch (error) {
+          if (
+            !record.background ||
+            !(error instanceof AnalysisError) ||
+            error.code !== 'BUSY' ||
+            attempt >= 9
+          )
+            throw error
+          await delay(500, undefined, { signal })
+        }
+      }
       record.state = 'ready'
       record.finishedAt = finishedAt
       record.delivery = {
@@ -253,6 +416,14 @@ export class AnalysisFileExecutionService implements FileExecutionPort {
       this.save(record)
       return record.delivery
     } catch (error) {
+      if (record.background && signal?.aborted) {
+        if (
+          signal.reason instanceof AnalysisError &&
+          signal.reason.code === 'ANALYSIS_TOOL_INTERRUPTED'
+        )
+          throw signal.reason
+        return this.failed(sessionId, id, 'cancelled')
+      }
       return this.failed(
         sessionId,
         id,

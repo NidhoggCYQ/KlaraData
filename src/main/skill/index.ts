@@ -1549,17 +1549,6 @@ export class SkillService implements SkillServicePort {
     }
   }
 
-  private updateSkillManagementItem(
-    name: string,
-    updater: (item: SharedSkillManagementItem) => SharedSkillManagementItem
-  ): SharedSkillManagementItem {
-    const state = this.getStoredManagementState()
-    const nextItem = updater(state.skills[name] ?? this.createDefaultSkillItem(name))
-    state.skills[name] = nextItem
-    this.saveManagementState(state)
-    return nextItem
-  }
-
   private nextSkillRuntimeBindingId(
     binding: AgentSkillBinding,
     extension: SkillExtensionConfig
@@ -3332,7 +3321,8 @@ export class SkillService implements SkillServicePort {
     agentId: string,
     zipPath: string,
     options: SkillInstallOptions | undefined,
-    assignToAgent: boolean
+    assignToAgent: boolean,
+    sourceType: 'zip-install' | 'url-install' = 'zip-install'
   ): Promise<SkillInstallResult> {
     const normalizedAgentId = await this.requireAgentScope(agentId)
     if (!fs.existsSync(zipPath)) {
@@ -3350,7 +3340,7 @@ export class SkillService implements SkillServicePort {
       }
       return await this.installFromDirectory(skillDir, {
         options,
-        sourceType: 'zip-install',
+        sourceType,
         agentId: normalizedAgentId,
         assignToAgent
       })
@@ -3391,22 +3381,13 @@ export class SkillService implements SkillServicePort {
         maxBytes: SKILL_CONFIG.ZIP_MAX_SIZE,
         timeoutMs: SKILL_CONFIG.DOWNLOAD_TIMEOUT
       })
-      const result = await this.installFromZipWithAssignment(
+      return await this.installFromZipWithAssignment(
         normalizedAgentId,
         tempZipPath,
         options,
-        assignToAgent
+        assignToAgent,
+        'url-install'
       )
-      if (result.success && result.skillName) {
-        this.updateSkillManagementItem(result.skillName, (item) => ({
-          ...item,
-          source: {
-            type: 'url-install',
-            installedAt: new Date().toISOString()
-          }
-        }))
-      }
-      return result
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       return { success: false, error: errorMsg, errorCode: 'io_error' }
@@ -4088,7 +4069,7 @@ export class SkillService implements SkillServicePort {
             const bindingState = this.getAgentBindingState(state, normalizedAgentId)
             const previousBinding = bindingState.bindings[finalSkillName]
             bindingState.bindings[finalSkillName] = {
-              assigned: true,
+              assigned: assignToAgentIds !== undefined || (previousBinding?.assigned ?? true),
               extension: sanitizeSkillExtensionConfig(previousBinding?.extension),
               runtimeBindingId: previousBinding?.runtimeBindingId
             }
@@ -5536,6 +5517,14 @@ export class SkillService implements SkillServicePort {
   async setActiveSkills(conversationId: string, skills: string[]): Promise<string[]> {
     return await this.runActiveSkillMutation(conversationId, () =>
       this.setActiveSkillsUnlocked(conversationId, skills)
+    )
+  }
+
+  async addActiveSkills(conversationId: string, skills: string[]): Promise<string[]> {
+    return this.runActiveSkillMutation(conversationId, async () =>
+      this.setActiveSkillsUnlocked(conversationId, [
+        ...new Set([...(await this.getActiveSkillsUnlocked(conversationId)), ...skills])
+      ])
     )
   }
 

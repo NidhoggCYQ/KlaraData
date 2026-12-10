@@ -47,6 +47,7 @@ import {
   configListAcpRegistryAgentsRoute,
   configListCustomPromptsRoute,
   configListManualAcpAgentsRoute,
+  configGetLoggingDiagnosticsRoute,
   configOpenLoggingFolderRoute,
   configRefreshAcpRegistryRoute,
   configRefreshProviderDbRoute,
@@ -87,7 +88,8 @@ import {
   configUpdateVoiceAiConfigRoute,
   type ConfigEntryKey,
   type ConfigEntryValues,
-  type DeepchatRouteInput
+  type DeepchatRouteInput,
+  type LoggingDiagnostics
 } from '@shared/contracts/routes'
 import type { Prompt, SystemPrompt } from '@shared/types/prompt'
 import type { AcpAgentInstallState } from '@shared/types/acp'
@@ -287,6 +289,11 @@ export function createConfigClient(bridge: DeepchatBridge = getDeepchatBridge())
 
   async function setCustomProxyUrl(url: string) {
     return await bridge.invoke(configSetCustomProxyUrlRoute.name, { url })
+  }
+
+  async function getLoggingDiagnostics(): Promise<LoggingDiagnostics> {
+    const result = await bridge.invoke(configGetLoggingDiagnosticsRoute.name, {})
+    return result.diagnostics
   }
 
   async function openLoggingFolder() {
@@ -751,6 +758,7 @@ export function createConfigClient(bridge: DeepchatBridge = getDeepchatBridge())
     setProxyMode,
     getCustomProxyUrl,
     setCustomProxyUrl,
+    getLoggingDiagnostics,
     openLoggingFolder,
     getUpdateChannel,
     setUpdateChannel,

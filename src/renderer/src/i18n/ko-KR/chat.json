@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " 외 {count}개",
     "unnamedFile": "이름 없는 파일",
     "audioInputUnsupportedTitle": "현재 모델은 오디오 첨부를 지원하지 않습니다",
-    "audioInputUnsupportedDescription": "모델 {model}은 오디오 입력을 지원하지 않습니다. 오디오 첨부 {count}개를 무시했습니다."
+    "audioInputUnsupportedDescription": "모델 {model}은 오디오 입력을 지원하지 않습니다. 오디오 첨부 {count}개를 무시했습니다.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "대기열 재개",
@@ -342,7 +349,9 @@
     "stale": "모델, 창 또는 압축 변경 후의 오래된 값"
   },
   "newThread": {
-    "title": "만들고 탐색하기"
+    "title": "만들고 탐색하기",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "기본 권한",

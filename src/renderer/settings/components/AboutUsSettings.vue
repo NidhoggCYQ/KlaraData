@@ -5,50 +5,58 @@
     data-testid="settings-about-page"
   >
     <div class="flex min-h-[520px] w-full flex-col items-center justify-center gap-2">
-      <img src="@/assets/logo.png" class="h-10 w-10" :alt="t('about.title')" />
+      <img :src="replicaIcon" class="size-12" alt="" />
       <div class="flex flex-col items-center gap-2" :dir="languageStore.dir">
-        <h1 class="text-2xl font-bold">{{ t('about.title') }}</h1>
-        <p class="pb-4 text-xs text-muted-foreground">v{{ appVersion }}</p>
-        <p class="px-8 text-sm text-muted-foreground">
-          {{ t('about.description') }}
+        <h1 class="text-2xl font-bold">{{ PRODUCT_NAME }}</h1>
+        <p
+          v-if="appVersion"
+          class="pb-3 text-xs text-muted-foreground"
+          data-testid="replica-version"
+        >
+          v{{ appVersion }}
         </p>
-        <div class="flex gap-2">
+        <p class="px-8 text-sm text-muted-foreground">
+          {{ t('analysis.noTaskHint') }}
+        </p>
+        <div class="flex flex-wrap justify-center gap-2">
           <a
             class="flex items-center text-xs text-muted-foreground hover:text-primary"
-            href="https://deepchat.thinkinai.xyz/"
+            :href="replicaRepository + '/releases'"
             target="_blank"
             rel="noopener noreferrer"
-            @click.prevent="openExternalLink('https://deepchat.thinkinai.xyz/')"
+            @click.prevent="openExternalLink(replicaRepository + '/releases')"
           >
-            <Icon icon="lucide:globe" class="mr-1 h-3 w-3" />
-            {{ t('about.website') }}</a
-          >
+            <Icon icon="lucide:download" class="mr-1 h-3 w-3" />
+            {{ t('update.githubDownload') }}
+          </a>
           <a
             class="flex items-center text-xs text-muted-foreground hover:text-primary"
-            href="https://github.com/ThinkInAIXYZ/deepchat"
+            :href="replicaRepository"
             target="_blank"
             rel="noopener noreferrer"
-            @click.prevent="openExternalLink('https://github.com/ThinkInAIXYZ/deepchat')"
+            @click.prevent="openExternalLink(replicaRepository)"
           >
             <Icon icon="lucide:github" class="mr-1 h-3 w-3" />
             GitHub
           </a>
           <a
             class="flex items-center text-xs text-muted-foreground hover:text-primary"
-            href="https://github.com/ThinkInAIXYZ/deepchat/blob/dev/LICENSE"
+            href="https://github.com/ThinkInAIXYZ/deepchat/blob/ca75acfdc680fa3d0a2bbde13575fa711d08a3bd/LICENSE"
             target="_blank"
             rel="noopener noreferrer"
             @click.prevent="
-              openExternalLink('https://github.com/ThinkInAIXYZ/deepchat/blob/dev/LICENSE')
+              openExternalLink(
+                'https://github.com/ThinkInAIXYZ/deepchat/blob/ca75acfdc680fa3d0a2bbde13575fa711d08a3bd/LICENSE'
+              )
             "
           >
             <Icon icon="lucide:scale" class="mr-1 h-3 w-3" />
-            Apache License 2.0
+            DeepChat · Apache License 2.0
           </a>
         </div>
       </div>
 
-      <div class="mt-4 flex items-center gap-4">
+      <div v-if="PRODUCT_UPDATES_ENABLED" class="mt-4 flex items-center gap-4">
         <label class="text-sm font-medium">{{ t('about.updateChannel') }}:</label>
         <div class="min-w-32 max-w-48">
           <Select
@@ -72,7 +80,7 @@
       </div>
 
       <div
-        v-if="upgrade.shouldShowUpdateNotes"
+        v-if="PRODUCT_UPDATES_ENABLED && upgrade.shouldShowUpdateNotes"
         class="mt-2 w-full max-w-xl rounded-xl border border-border/80 bg-card/70 p-4 shadow-sm"
       >
         <div class="text-sm font-medium">
@@ -93,7 +101,7 @@
       </div>
 
       <div
-        v-if="upgrade.showManualDownloadOptions"
+        v-if="PRODUCT_UPDATES_ENABLED && upgrade.showManualDownloadOptions"
         class="mt-2 flex w-full max-w-xl flex-col items-center gap-1"
       >
         <p class="text-center text-xs text-muted-foreground">
@@ -106,7 +114,7 @@
           variant="outline"
           size="sm"
           class="mb-2 text-xs"
-          @click="openExternalLink('https://github.com/ThinkInAIXYZ/deepchat/discussions/1226')"
+          @click="openExternalLink(replicaRepository + '/issues')"
         >
           <Icon icon="lucide:message-square" class="mr-1 h-3 w-3" />
           {{ t('about.feedbackButton') }}
@@ -118,7 +126,7 @@
         </DcButton>
 
         <DcButton
-          v-if="upgrade.showManualDownloadOptions"
+          v-if="PRODUCT_UPDATES_ENABLED && upgrade.showManualDownloadOptions"
           variant="outline"
           size="sm"
           class="mb-2 text-xs"
@@ -128,7 +136,7 @@
         </DcButton>
 
         <DcButton
-          v-if="upgrade.showManualDownloadOptions"
+          v-if="PRODUCT_UPDATES_ENABLED && upgrade.showManualDownloadOptions"
           variant="outline"
           size="sm"
           class="mb-2 text-xs"
@@ -138,7 +146,7 @@
         </DcButton>
 
         <DcButton
-          v-if="!upgrade.showManualDownloadOptions"
+          v-if="PRODUCT_UPDATES_ENABLED && !upgrade.showManualDownloadOptions"
           variant="outline"
           size="sm"
           class="mb-2 text-xs"
@@ -238,6 +246,8 @@ import { useUpgradeStore } from '@/stores/upgrade'
 import { useLanguageStore } from '@/stores/language'
 import type { AcceptableValue } from 'reka-ui'
 import { useThemeStore } from '@/stores/theme'
+import { PRODUCT_NAME, PRODUCT_UPDATES_ENABLED } from '@shared/productIdentity'
+import replicaIcon from '../../../../build/icon.png'
 import { useRoute } from 'vue-router'
 import SettingsPageShell from './control-center/SettingsPageShell.vue'
 import { notifyRenderer } from '@renderer-notifications/rendererNotificationPort'
@@ -245,6 +255,7 @@ import UpdateTaskCheckDialog from '@/components/ui/UpdateTaskCheckDialog.vue'
 
 const { t } = useI18n()
 const themeStore = useThemeStore()
+const replicaRepository = 'https://github.com/NidhoggCYQ/KlaraData'
 const languageStore = useLanguageStore()
 const route = useRoute()
 const browserClient = createBrowserClient()

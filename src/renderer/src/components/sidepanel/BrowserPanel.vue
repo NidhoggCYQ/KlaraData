@@ -59,6 +59,25 @@
       </DcButton>
     </div>
 
+    <div
+      v-if="browserError"
+      class="flex items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+      role="alert"
+      data-testid="browser-panel-error"
+    >
+      <span class="min-w-0 truncate">{{ browserError }}</span>
+      <DcButton
+        variant="ghost"
+        size="icon"
+        class="h-5 w-5 shrink-0"
+        :aria-label="t('common.close')"
+        data-testid="browser-panel-error-dismiss"
+        @click="browserError = ''"
+      >
+        <Icon icon="lucide:x" class="h-3.5 w-3.5" />
+      </DcButton>
+    </div>
+
     <div ref="containerRef" class="relative min-h-0 flex-1 overflow-hidden">
       <BrowserPlaceholder v-if="showPlaceholder" class="absolute inset-0" />
     </div>
@@ -102,6 +121,7 @@ const currentUrl = ref('about:blank')
 const urlInput = ref('')
 const canGoBack = ref(false)
 const canGoForward = ref(false)
+const browserError = ref('')
 let lastSyncedBounds: Rectangle | null = null
 let visibilityRunId = 0
 let stopOpenRequestedListener: (() => void) | null = null
@@ -121,9 +141,29 @@ const isBrowserPanelVisible = computed(
 
 const callBrowserAction = async <T>(action: string, run: () => Promise<T>): Promise<T | null> => {
   try {
-    return await run()
+    const result = await run()
+    if (
+      action === 'loadUrl' ||
+      action === 'goBack' ||
+      action === 'goForward' ||
+      action === 'reload'
+    ) {
+      browserError.value = ''
+    }
+    return result
   } catch (error) {
     console.error(`[BrowserPanel] ${action} failed`, error)
+    if (
+      action === 'loadUrl' ||
+      action === 'goBack' ||
+      action === 'goForward' ||
+      action === 'reload'
+    ) {
+      browserError.value =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : t('common.error.operationFailed')
+    }
     return null
   }
 }
@@ -141,6 +181,7 @@ const resetBrowserState = () => {
   urlInput.value = ''
   canGoBack.value = false
   canGoForward.value = false
+  browserError.value = ''
 }
 
 const applyBrowserStatus = (status: YoBrowserStatus) => {

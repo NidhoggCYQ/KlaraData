@@ -20,8 +20,8 @@ export async function loadWorkbook(
   filePath: string,
   id: string = randomUUID()
 ): Promise<LoadedWorkbook> {
-  if (!['.xlsx', '.xls', '.csv'].includes(path.extname(filePath).toLowerCase()))
-    throw new AnalysisError('FILE_TYPE')
+  const extension = path.extname(filePath).toLowerCase()
+  if (!['.xlsx', '.xls', '.csv'].includes(extension)) throw new AnalysisError('FILE_TYPE')
   let bytes: Buffer
   let modifiedAt: string
   try {
@@ -35,16 +35,21 @@ export async function loadWorkbook(
     throw new AnalysisError('FILE_UNREADABLE')
   }
   if (bytes.length > MAX_BYTES) throw new AnalysisError('FILE_LIMIT')
-  if (
-    path.extname(filePath).toLowerCase() === '.xlsx' &&
-    (bytes.length < 2 || bytes.readUInt16LE(0) !== 0x4b50)
-  )
+  if (extension === '.xlsx' && (bytes.length < 2 || bytes.readUInt16LE(0) !== 0x4b50))
     throw new AnalysisError('INVALID_WORKBOOK')
   // A workbook is parsed from the same bytes whose fingerprint is recorded in its evidence.
+  let input: Buffer | string = bytes
+  if (extension === '.csv') {
+    try {
+      input = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      // Keep the existing SheetJS encoding detection for non-UTF-8 input.
+    }
+  }
   let book: XLSX.WorkBook
   try {
-    book = XLSX.read(bytes, {
-      type: 'buffer',
+    book = XLSX.read(input, {
+      type: typeof input === 'string' ? 'string' : 'buffer',
       cellFormula: true,
       sheetStubs: true,
       nodim: true,
@@ -120,7 +125,7 @@ export function describeWorkbook(loaded: LoadedWorkbook, bound: AnalysisSource):
         metadata.columnCount >
         (bound.origin?.kind === 'file_execution'
           ? 256
-          : ['mysql', 'powerbi'].includes(bound.origin?.kind ?? '')
+          : ['mysql', 'postgres', 'powerbi'].includes(bound.origin?.kind ?? '')
             ? 41
             : 40)
       )
@@ -334,21 +339,26 @@ function calculateWorkbookRaw(
       for (const key of selectedColumns) {
         const address = `${key}${rowNumber}`
         const cell = sheet[address] as XLSX.CellObject | undefined
-        if (cell?.f && cell.v == null) throw new AnalysisError('FORMULA_CACHE_MISSING')
-        if (cell?.t === 'e') throw new AnalysisError('INVALID_NUMBER')
+        const flowAmount =
+          config.chart === 'sankey' && plan.operation === 'sum' && key === plan.measure
+        if (!flowAmount) {
+          if (cell?.f && cell.v == null) throw new AnalysisError('FORMULA_CACHE_MISSING')
+          if (cell?.t === 'e') throw new AnalysisError('INVALID_NUMBER')
+        }
         if (cell?.f) warnings.add('CACHED_FORMULAS')
-        const raw = cellText(cell)
+        const raw = flowAmount && cell?.f && cell.v == null ? '=' + cell.f : cellText(cell)
         record.fields[key] = raw
         record.inputs.push({ row: rowNumber, cell: address, value: raw })
         if (numericColumns.has(key)) {
           if (raw === '') record.numbers[key] = null
           else {
-            if (cell?.t === 'b' || (cell?.z && XLSX.SSF.is_date(cell.z)))
-              throw new AnalysisError('INVALID_NUMBER')
             try {
+              if (cell?.t === 'b' || cell?.t === 'e' || (cell?.z && XLSX.SSF.is_date(cell.z)))
+                throw new AnalysisError('INVALID_NUMBER')
               record.numbers[key] = decimalString(decimal(raw))
             } catch {
-              throw new AnalysisError('INVALID_NUMBER')
+              if (!flowAmount) throw new AnalysisError('INVALID_NUMBER')
+              record.numbers[key] = null
             }
             if (cell?.t === 's') warnings.add('TEXT_NUMBERS')
           }

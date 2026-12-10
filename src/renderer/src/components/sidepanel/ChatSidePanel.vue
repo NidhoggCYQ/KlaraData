@@ -12,10 +12,12 @@
     :data-tape-inspector-fullscreen="String(isTapeInspectorFullscreenActive)"
   >
     <aside
-      v-if="props.sessionId"
+      v-if="shouldShow || layoutWidth > 0"
       class="chat-side-panel-surface absolute inset-y-0 flex h-full min-h-0 w-full origin-right flex-col bg-background"
       :class="[
-        isSidepanelFullscreenActive ? 'inset-x-0 border shadow-xl' : 'right-0 border-l shadow-lg',
+        isSidepanelFullscreenActive
+          ? 'inset-x-0 border shadow-xl'
+          : 'right-0 border-l border-border/70',
         panelVisible
           ? 'translate-x-0 opacity-100'
           : 'pointer-events-none translate-x-3 opacity-0 shadow-none',
@@ -33,59 +35,61 @@
         @mousedown="startResize"
       ></button>
 
-      <div class="flex h-11 items-center justify-between border-b px-3">
-        <div class="flex items-center gap-1 rounded-lg bg-muted p-0.5">
+      <div class="flex h-11 items-center justify-between border-b border-border/70 px-3">
+        <div class="flex items-center gap-1">
           <button
-            class="rounded-md px-2.5 py-1 text-xs transition-colors duration-200 ease-out"
+            class="inline-flex h-7 items-center gap-1.5 rounded-md border-b-2 px-2.5 text-xs transition-colors"
             :class="
               sidepanelStore.activeTab === 'workspace'
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground'
+                ? 'border-foreground text-foreground font-medium'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             "
             type="button"
             @click="sidepanelStore.openWorkspace(props.sessionId)"
           >
-            {{ t('chat.workspace.title') }}
+            <Icon icon="lucide:folder" class="size-3.5" />
+            <span>{{ t('analysis.file') }}</span>
           </button>
           <button
-            class="rounded-md px-2.5 py-1 text-xs transition-colors duration-200 ease-out"
+            v-if="props.sessionId"
+            class="inline-flex h-7 items-center gap-1.5 rounded-md border-b-2 px-2.5 text-xs transition-colors"
             :class="
               sidepanelStore.activeTab === 'browser'
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground'
+                ? 'border-foreground text-foreground font-medium'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             "
             type="button"
             @click="sidepanelStore.openBrowser()"
           >
-            {{ t('common.browser.name') }}
+            <span>{{ t('common.browser.name') }}</span>
           </button>
           <button
-            v-if="sidepanelStore.mcpAppPreviewOwnerId"
+            v-if="props.sessionId && sidepanelStore.mcpAppPreviewOwnerId"
             data-testid="mcp-app-sidepanel-tab"
-            class="rounded-md px-2.5 py-1 text-xs transition-colors duration-200 ease-out"
+            class="inline-flex h-7 items-center gap-1.5 rounded-md border-b-2 px-2.5 text-xs transition-colors"
             :class="
               sidepanelStore.activeTab === 'mcp-app'
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground'
+                ? 'border-foreground text-foreground font-medium'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             "
             type="button"
             @click="sidepanelStore.openMcpAppPreview(sidepanelStore.mcpAppPreviewOwnerId)"
           >
-            {{ t('mcp.apps.title') }}
+            <span>{{ t('mcp.apps.title') }}</span>
           </button>
           <button
-            v-if="uiSettingsStore.traceDebugEnabled"
+            v-if="props.sessionId && uiSettingsStore.traceDebugEnabled"
             data-testid="tape-inspector-sidepanel-tab"
-            class="rounded-md px-2.5 py-1 text-xs transition-colors duration-200 ease-out"
+            class="inline-flex h-7 items-center gap-1.5 rounded-md border-b-2 px-2.5 text-xs transition-colors"
             :class="
               sidepanelStore.activeTab === 'tape-inspector'
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground'
+                ? 'border-foreground text-foreground font-medium'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             "
             type="button"
             @click="sidepanelStore.openTapeInspector(props.sessionId)"
           >
-            {{ t('tapeInspector.title') }}
+            <span>{{ t('tapeInspector.title') }}</span>
           </button>
         </div>
 
@@ -95,7 +99,7 @@
           icon="lucide:x"
           :label="t('common.close')"
           :tooltip="t('common.close')"
-          class="h-7 w-7"
+          class="h-7 w-7 text-muted-foreground hover:text-foreground"
           @click="sidepanelStore.closePanel()"
         />
       </div>
@@ -108,21 +112,50 @@
         @leave-cancelled="panelContentLeaving = false"
       >
         <WorkspacePanel
-          v-if="sidepanelStore.activeTab === 'workspace'"
+          v-if="props.sessionId && sidepanelStore.activeTab === 'workspace'"
           :session-id="props.sessionId"
           :workspace-path="props.workspacePath"
           :is-fullscreen="isWorkspaceFullscreenActive"
           @toggle-fullscreen="toggleWorkspaceFullscreen"
           @insert-file-reference="handleWorkspaceInsertFileReference"
         />
+        <div
+          v-else-if="!props.sessionId && sidepanelStore.activeTab === 'workspace'"
+          data-testid="draft-workspace-panel"
+          class="flex min-h-0 flex-1 flex-col"
+        >
+          <div
+            class="flex items-center justify-between border-b border-border/60 px-4 py-2.5 text-xs"
+          >
+            <div class="flex items-center gap-1.5 font-medium text-foreground">
+              <Icon icon="lucide:folder-tree" class="size-3.5 text-muted-foreground" />
+              <span>{{ t('analysis.file') }}</span>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              @click="openDraftWorkspaceFolder"
+            >
+              <Icon icon="lucide:folder-open" class="size-3.5" />
+              <span>{{ t('common.project.openFolder') }}</span>
+            </button>
+          </div>
+          <div class="flex-1 p-4 text-xs text-muted-foreground">
+            <p v-if="props.workspacePath" class="truncate text-foreground/80">
+              {{ props.workspacePath }}
+            </p>
+            <p class="mt-2">{{ t('chat.workspace.files.empty') }}</p>
+          </div>
+        </div>
         <BrowserPanel
-          v-else-if="sidepanelStore.activeTab === 'browser'"
+          v-else-if="props.sessionId && sidepanelStore.activeTab === 'browser'"
           :session-id="props.sessionId"
           :is-fullscreen="isBrowserFullscreenActive"
           @toggle-fullscreen="toggleBrowserFullscreen"
         />
         <TapeInspectorPanel
           v-else-if="
+            props.sessionId &&
             sidepanelStore.activeTab === 'tape-inspector' &&
             uiSettingsStore.traceDebugEnabled &&
             shouldShow
@@ -152,8 +185,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Icon } from '@iconify/vue'
 import { DcButton } from '@dc-ui/components/button'
 import { createBrowserClient } from '@api/BrowserClient'
+import { createProjectClient } from '@api/ProjectClient'
+import { useProjectStore } from '@/stores/ui/project'
 import BrowserPanel from './BrowserPanel.vue'
 import WorkspacePanel from './WorkspacePanel.vue'
 import TapeInspectorPanel from '@/components/tape-inspector/TapeInspectorPanel.vue'
@@ -172,6 +208,8 @@ const { t } = useI18n()
 const sidepanelStore = useSidepanelStore()
 const uiSettingsStore = useUiSettingsStore()
 const browserClient = createBrowserClient()
+const projectClient = createProjectClient()
+const projectStore = useProjectStore()
 const PANEL_MOTION_MS = 220
 const FULLSCREEN_MOTION_MS = 180
 let stopBrowserOpenRequestedListener: (() => void) | null = null
@@ -182,7 +220,21 @@ let panelMotionTimer: number | null = null
 let panelMotionFrame: number | null = null
 let fullscreenMotionTimer: number | null = null
 
-const shouldShow = computed(() => sidepanelStore.open && Boolean(props.sessionId))
+const shouldShow = computed(
+  () =>
+    sidepanelStore.open && (Boolean(props.sessionId) || sidepanelStore.activeTab === 'workspace')
+)
+
+const openDraftWorkspaceFolder = async () => {
+  if (props.workspacePath) {
+    await projectClient.openDirectory(props.workspacePath).catch(() => undefined)
+    return
+  }
+  const picked = await projectClient.selectDirectory().catch(() => null)
+  if (picked) {
+    await projectStore.selectProject(picked, 'manual')
+  }
+}
 const layoutWidth = ref(shouldShow.value ? sidepanelStore.width : 0)
 const panelVisible = ref(shouldShow.value)
 const isResizing = ref(false)

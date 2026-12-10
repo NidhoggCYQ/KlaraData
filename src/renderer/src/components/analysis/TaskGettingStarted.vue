@@ -10,8 +10,12 @@ const props = defineProps<{
   hasTask: boolean
   hasFiles: boolean
   hasResults: boolean
+  busy: boolean
 }>()
-defineEmits<{ action: [kind: 'model' | 'task' | 'data' | 'file' | 'advanced']; back: [] }>()
+defineEmits<{
+  action: [kind: 'model' | 'task' | 'data' | 'file' | 'advanced' | 'manual']
+  back: []
+}>()
 const { t } = useI18n()
 const client = createAnalysisClient()
 const state = ref(GuideStateSchema.parse({}))
@@ -119,7 +123,7 @@ onMounted(() => void load())
       ><Icon icon="lucide:arrow-left" aria-hidden="true" />{{ t('analysis.guide.back') }}</Button
     >
     <h1>{{ t('analysis.guide.title') }}</h1>
-    <p class="intro">{{ t('analysis.guide.intro') }}</p>
+    <p class="intro">{{ t('analysis.guide.introSubtitle') }}</p>
     <p v-if="loading" role="status">{{ t('analysis.guide.loading') }}</p>
     <div v-if="error" class="guide-error" role="alert">
       {{ t('analysis.guide.error') }}
@@ -207,58 +211,84 @@ onMounted(() => void load())
       <p v-if="state.exampleOpen" class="example-detail">{{ t('analysis.guide.sourceBody') }}</p>
       <h3>{{ t('analysis.guide.noteTitle') }}</h3>
       <p>{{ t('analysis.guide.noteBody') }}</p>
+      <div class="guide-footer-actions">
+        <Button
+          variant="outline"
+          size="sm"
+          class="guide-manual-action"
+          data-testid="guide-action-manual"
+          :disabled="busy"
+          @click="$emit('action', 'manual')"
+        >
+          <Icon icon="lucide:file-spreadsheet" aria-hidden="true" />
+          {{ t('analysis.natural.manualTitle') }}
+        </Button>
+      </div>
     </section>
   </section>
 </template>
 <style scoped>
 .task-getting-started {
-  max-width: 860px;
+  max-width: 780px;
   width: 100%;
   margin: 0 auto;
-  padding: 28px 32px 48px;
+  padding: 28px 32px 56px;
   color: var(--foreground);
-  font-size: 13px;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 .back {
   gap: 6px;
   margin-bottom: 18px;
+  padding-inline: 6px;
+  color: var(--muted-foreground);
+}
+.back:hover {
+  color: var(--foreground);
 }
 .back svg {
   width: 15px;
   height: 15px;
 }
 h1 {
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
-  margin-bottom: 12px;
-}
-h2 {
-  font-size: 18px;
-  font-weight: 600;
+  letter-spacing: -0.02em;
   margin-bottom: 10px;
 }
-h3 {
-  font-size: 15px;
+h2 {
+  font-size: 1.0625rem;
   font-weight: 600;
-  margin-block: 22px 10px;
+  margin-bottom: 8px;
+}
+h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-block: 20px 10px;
 }
 p {
-  line-height: 1.8;
+  line-height: 1.75;
   max-width: 75ch;
 }
 .intro,
 .topic-state,
 .offline-example > p,
 .topic-body > p {
-  color: color-mix(in srgb, var(--foreground) 68%, var(--background));
+  color: var(--muted-foreground);
 }
 .intro {
-  margin-bottom: 24px;
+  margin-bottom: 22px;
+}
+.guide-footer-actions {
+  margin-top: 18px;
+}
+.guide-manual-action {
+  gap: 6px;
 }
 .guide-topics {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 55%, transparent);
   overflow: hidden;
 }
 .guide-topics > div + div {
@@ -269,27 +299,29 @@ p {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 15px 16px;
+  padding: 15px 18px;
   text-align: left;
   font-weight: 500;
+  transition: background-color 140ms ease;
 }
 .topic-toggle > span:first-child {
   flex: 1;
 }
 .topic-toggle > svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
   flex-shrink: 0;
 }
 .topic-toggle:hover {
   background: var(--accent);
 }
 .topic-state {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 400;
 }
 .topic-body {
-  padding: 0 16px 18px;
+  padding: 0 18px 18px;
 }
 .topic-body > p {
   margin-bottom: 14px;
@@ -298,13 +330,15 @@ p {
   margin-inline-start: 8px;
 }
 .offline-example {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 55%, transparent);
 }
 table {
   width: 100%;
-  max-width: 340px;
+  max-width: 380px;
   margin-block: 16px;
   border-collapse: collapse;
 }
@@ -325,7 +359,11 @@ td:last-child {
   gap: 7px;
   padding: 8px 0;
   margin-top: 10px;
-  color: var(--analysis-blue, var(--primary));
+  color: var(--foreground);
+  opacity: 0.85;
+}
+.example-source:hover {
+  opacity: 1;
 }
 .example-source svg {
   width: 14px;
@@ -334,7 +372,8 @@ td:last-child {
 .example-detail {
   border: 1px solid var(--border);
   padding: 12px;
-  border-radius: 5px;
+  border-radius: 8px;
+  background: var(--background);
 }
 .guide-error {
   margin-block: 14px;

@@ -26,9 +26,15 @@ const appSecret = config?.appSecret || process.env.FEISHU_APP_SECRET || ''
 const brand = config?.brand || process.env.FEISHU_BRAND || 'feishu'
 const preset = config?.preset || ''
 
+let framingMode = 'ndjson'
+
 function sendFrame(message) {
   const body = JSON.stringify(message)
-  process.stdout.write(`Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`)
+  if (framingMode === 'content-length') {
+    process.stdout.write(`Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`)
+    return
+  }
+  process.stdout.write(`${body}\n`)
 }
 
 function sendResult(id, result) {
@@ -107,44 +113,63 @@ function handleWarningRequest(message) {
   }
 }
 
+function dispatchWarningBody(body) {
+  try {
+    const message = JSON.parse(body)
+    if (Array.isArray(message)) {
+      for (const item of message) {
+        handleWarningRequest(item)
+      }
+      return
+    }
+    handleWarningRequest(message)
+  } catch {
+    // Ignore malformed frames and keep the warning server alive.
+  }
+}
+
 function startWarningServer() {
   let buffer = Buffer.alloc(0)
 
   process.stdin.on('data', (chunk) => {
     buffer = Buffer.concat([buffer, chunk])
-    while (true) {
-      const headerEnd = buffer.indexOf('\r\n\r\n')
-      if (headerEnd < 0) {
-        return
-      }
-
-      const header = buffer.slice(0, headerEnd).toString('utf8')
-      const match = header.match(/content-length\s*:\s*(\d+)/i)
-      if (!match) {
-        buffer = Buffer.alloc(0)
-        return
-      }
-
-      const bodyLength = Number(match[1])
-      const frameEnd = headerEnd + 4 + bodyLength
-      if (buffer.length < frameEnd) {
-        return
-      }
-
-      const body = buffer.slice(headerEnd + 4, frameEnd).toString('utf8')
-      buffer = buffer.slice(frameEnd)
-
-      try {
-        const message = JSON.parse(body)
-        if (Array.isArray(message)) {
-          for (const item of message) {
-            handleWarningRequest(item)
-          }
-          continue
+    while (buffer.length > 0) {
+      const preview = buffer.slice(0, Math.min(buffer.length, 32)).toString('utf8')
+      if (/^content-length\s*:/i.test(preview.trimStart())) {
+        const headerEnd = buffer.indexOf('\r\n\r\n')
+        if (headerEnd < 0) {
+          return
         }
-        handleWarningRequest(message)
-      } catch {
-        // Ignore malformed frames and keep the warning server alive.
+
+        const header = buffer.slice(0, headerEnd).toString('utf8')
+        const match = header.match(/content-length\s*:\s*(\d+)/i)
+        if (!match) {
+          buffer = Buffer.alloc(0)
+          return
+        }
+
+        const bodyLength = Number(match[1])
+        const frameEnd = headerEnd + 4 + bodyLength
+        if (buffer.length < frameEnd) {
+          return
+        }
+
+        framingMode = 'content-length'
+        const body = buffer.slice(headerEnd + 4, frameEnd).toString('utf8')
+        buffer = buffer.slice(frameEnd)
+        dispatchWarningBody(body)
+        continue
+      }
+
+      const newlineIndex = buffer.indexOf('\n')
+      if (newlineIndex < 0) {
+        return
+      }
+      framingMode = 'ndjson'
+      const line = buffer.slice(0, newlineIndex).toString('utf8').trim()
+      buffer = buffer.slice(newlineIndex + 1)
+      if (line) {
+        dispatchWarningBody(line)
       }
     }
   })

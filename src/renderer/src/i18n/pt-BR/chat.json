@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " e mais {count} arquivos",
     "unnamedFile": "arquivo sem nome",
     "audioInputUnsupportedTitle": "O modelo atual não oferece suporte a anexos de áudio",
-    "audioInputUnsupportedDescription": "O modelo {model} não oferece suporte a entrada de áudio. {count} anexo(s) de áudio foram ignorados."
+    "audioInputUnsupportedDescription": "O modelo {model} não oferece suporte a entrada de áudio. {count} anexo(s) de áudio foram ignorados.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Retomar fila",
@@ -342,7 +349,9 @@
     "stale": "Desatualizado após mudança de modelo, janela ou compactação"
   },
   "newThread": {
-    "title": "Criar e explorar"
+    "title": "Criar e explorar",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "Permissões padrão",

@@ -519,6 +519,7 @@ export interface SkillServicePort {
   // Session state management
   snapshotPersistedActiveSkillNames(conversationId: string): string[]
   getActiveSkills(conversationId: string): Promise<string[]>
+  addActiveSkills?(conversationId: string, skills: string[]): Promise<string[]>
   setActiveSkills(conversationId: string, skills: string[]): Promise<string[]>
   removeActiveSkill(conversationId: string, skill: string): Promise<string[]>
   clearNewAgentSessionSkills(conversationId: string): Promise<void>

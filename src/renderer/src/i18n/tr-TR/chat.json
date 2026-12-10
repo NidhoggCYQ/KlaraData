@@ -89,7 +89,14 @@
     "fileUploadFailedMore": "ve {count} daha",
     "unnamedFile": "adsız dosya",
     "audioInputUnsupportedTitle": "Mevcut model ses eklerini desteklemiyor",
-    "audioInputUnsupportedDescription": "{model} modeli ses girişini desteklemez. {count} ses ekleri yoksayıldı."
+    "audioInputUnsupportedDescription": "{model} modeli ses girişini desteklemez. {count} ses ekleri yoksayıldı.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Kuyruğu sürdür",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "İnşa edin ve keşfedin"
+    "title": "İnşa edin ve keşfedin",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Göreve Genel Bakış",

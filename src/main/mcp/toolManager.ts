@@ -416,6 +416,13 @@ export class ToolManager {
     return this.pluginOwnership.ownsServer(client.serverName)
   }
 
+  private async isRegularMcpEnabled(signal?: AbortSignal): Promise<boolean> {
+    if (typeof this.mcpSettings.getMcpEnabled !== 'function') {
+      return true
+    }
+    return Boolean(await awaitWithAbort(this.mcpSettings.getMcpEnabled(), signal))
+  }
+
   private isCuaComputerUseServer(client: McpClient): boolean {
     return (
       this.pluginOwnership.isServerAvailable(client.serverName) &&
@@ -643,11 +650,15 @@ export class ToolManager {
     )
     const sources: ToolSource[] = []
     const failedServerNames = new Set<string>()
+    const mcpEnabled = await this.isRegularMcpEnabled(signal)
 
     for (const client of clients) {
+      const isPluginOwned = this.pluginOwnership.ownsServer(client.serverName)
+      if (!isPluginOwned && !mcpEnabled) {
+        continue
+      }
       if (
-        (this.pluginOwnership.ownsServer(client.serverName) &&
-          !this.pluginOwnership.isServerAvailable(client.serverName)) ||
+        (isPluginOwned && !this.pluginOwnership.isServerAvailable(client.serverName)) ||
         catalogServerNames.has(client.serverName)
       ) {
         continue
@@ -998,6 +1009,25 @@ export class ToolManager {
           access?.throwPreDispatchErrors
         )
       }
+      const isPluginOwnedServer = this.pluginOwnership.ownsServer(toolServerName)
+      if (!isPluginOwnedServer) {
+        if (!(await this.isRegularMcpEnabled(access?.signal))) {
+          return this.createPreDispatchErrorResponse(
+            toolCall.id,
+            'tool_not_allowed',
+            'MCP functionality is disabled.',
+            access?.throwPreDispatchErrors
+          )
+        }
+        if (serverConfig.enabled === false || serverConfig.disable === true) {
+          return this.createPreDispatchErrorResponse(
+            toolCall.id,
+            'tool_not_allowed',
+            `MCP server '${toolServerName}' is disabled.`,
+            access?.throwPreDispatchErrors
+          )
+        }
+      }
       if (!this.isServerAllowedByContext(toolServerName, accessContext)) {
         return this.createPreDispatchErrorResponse(
           toolCall.id,
@@ -1053,6 +1083,9 @@ export class ToolManager {
         finalMismatch ||
         !currentTarget ||
         !currentConfig ||
+        (!isPluginOwnedServer &&
+          (currentConfig.enabled === false || currentConfig.disable === true)) ||
+        (isPluginOwnedServer && !this.pluginOwnership.isServerAvailable(toolServerName)) ||
         (access?.expectedTarget && this.serverManager.getClient(toolServerName) !== targetClient)
       ) {
         return this.createTargetChangedResponse(

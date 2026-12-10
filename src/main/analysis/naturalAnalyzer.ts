@@ -23,7 +23,7 @@ import {
   type WorkbookCatalog
 } from '@shared/analysis'
 import { AnalysisError } from './errors'
-import { assertFileFingerprint } from './sourceVersion'
+import { assertAnalysisSource } from './executionSources'
 import { calculateSource, describeSource } from './workerClient'
 import { buildNaturalDerived } from './naturalFacts'
 import { planningPrompt, reviewPrompt } from './naturalPrompts'
@@ -157,7 +157,8 @@ export class NaturalAnalyzer {
       !job ||
       job.progress.requestId !== requestId ||
       job.owner !== owner ||
-      job.progress.stage === 'saving'
+      job.progress.stage === 'saving' ||
+      job.controller.signal.aborted
     )
       return false
     job.controller.abort(new AnalysisError('ANALYSIS_CANCELLED'))
@@ -165,11 +166,13 @@ export class NaturalAnalyzer {
   }
   cancelOwner(owner: number) {
     for (const job of this.active.values())
-      if (job.owner === owner) job.controller.abort(new AnalysisError('ANALYSIS_CANCELLED'))
+      if (job.owner === owner && job.progress.stage !== 'saving')
+        job.controller.abort(new AnalysisError('ANALYSIS_TOOL_INTERRUPTED'))
   }
   dispose() {
     for (const job of this.active.values())
-      job.controller.abort(new AnalysisError('ANALYSIS_CANCELLED'))
+      if (job.progress.stage !== 'saving')
+        job.controller.abort(new AnalysisError('ANALYSIS_TOOL_INTERRUPTED'))
   }
   private check(signal: AbortSignal) {
     if (signal.aborted)
@@ -336,6 +339,8 @@ export class NaturalAnalyzer {
         const catalogs: WorkbookCatalog[] = []
         for (const source of sources) {
           this.check(controller.signal)
+          await assertAnalysisSource(task, source)
+          this.check(controller.signal)
           catalogs.push(await describeSource(source, controller.signal))
         }
         job.progress.stage = 'planning'
@@ -363,9 +368,10 @@ export class NaturalAnalyzer {
               scopedQueryPlan(query, input.question, context),
               controller.signal
             )
+            await assertAnalysisSource(task, run.source)
+            this.check(controller.signal)
             runs.set(query.key, run)
           }
-          this.check(controller.signal)
           buildNaturalDerived(plan, runs)
           job.progress.stage = 'reviewing'
           const review = await complete(
@@ -379,7 +385,7 @@ export class NaturalAnalyzer {
             for (const source of new Map(
               [...runs.values()].map((run) => [run.source.id, run.source])
             ).values()) {
-              await assertFileFingerprint(source)
+              await assertAnalysisSource(task, source)
               this.check(controller.signal)
             }
             return {
@@ -407,7 +413,7 @@ export class NaturalAnalyzer {
           for (const step of retrieval?.steps ?? []) {
             const source = task.sources.find((s) => s.id === step.sourceId)
             if (!source) throw new AnalysisError('FETCH_TARGET_CHANGED')
-            await assertFileFingerprint(source)
+            await assertAnalysisSource(task, source)
             this.check(controller.signal)
           }
           this.check(controller.signal)
@@ -430,6 +436,9 @@ export class NaturalAnalyzer {
         )
       }
       return await finish()
+    } catch (error) {
+      this.check(controller.signal)
+      throw error
     } finally {
       clearTimeout(timer)
       if (this.active.get(task.id) === job) this.active.delete(task.id)

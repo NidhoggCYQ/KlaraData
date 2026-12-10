@@ -100,6 +100,27 @@
     "defaultModel": {
       "title": "Modelo predeterminado",
       "chatModel": "Modelo de chat predeterminado"
+    },
+    "loggingAudit": {
+      "title": "Local Profile Isolation & Privacy Log Audit",
+      "policyDescription": "Main-process JSONL logs enforce a strict v1 allowlist schema without free-form payload text, and request previews mask auth headers and API keys.",
+      "refresh": "Re-check",
+      "loadError": "Unable to load local logging and directory diagnostics.",
+      "profileIsolation": "Profile isolation",
+      "isolatedOk": "Isolated inside current app profile",
+      "isolatedAttention": "Directory boundary requires attention",
+      "privacyMode": "Privacy mode",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "userDataDir": "Local profile directory",
+      "logsDir": "Local log directory",
+      "fileMissing": "Not created yet",
+      "fileSummary": "{size} · {valid} valid · {invalid} invalid · {sensitive} sensitive hit(s)",
+      "status": {
+        "clean": "Verified",
+        "empty": "No logs yet",
+        "attention": "Needs attention"
+      }
     }
   },
   "ocr": {
@@ -942,7 +963,35 @@
         "outputTokens": "Salida filtrada"
       }
     },
-    "unavailable": "N/A"
+    "unavailable": "N/A",
+    "analysisChecks": {
+      "title": "Task Integrity Checks",
+      "description": "Summary of scheduled and manual integrity checks across tasks in this profile.",
+      "scheduledBadge": "{count} scheduled",
+      "activeBadge": "{count} running",
+      "empty": "No scheduled checks or check runs recorded in this profile yet. Configure daily checks or run a check from Task Files.",
+      "loadError": "Unable to load task check statistics. Please refresh and try again.",
+      "taskCounts": "{total} runs · {completed} passed · {failed} issues · {cancelled} cancelled",
+      "lastRunAt": "Last run {time}",
+      "neverRun": "Not run yet",
+      "historyTitle": "Check history · {task}",
+      "historyEmpty": "No check runs recorded for this task yet.",
+      "summary": {
+        "totalRuns": "Total runs",
+        "completedRuns": "Passed",
+        "failedRuns": "Needs attention",
+        "cancelledRuns": "Cancelled"
+      },
+      "schedule": {
+        "enabled": "Daily {time}",
+        "paused": "Paused ({time})",
+        "manualOnly": "Manual only"
+      },
+      "actions": {
+        "viewHistory": "View history",
+        "hideHistory": "Hide history"
+      }
+    }
   },
   "modelConfigItem": {
     "chatFallbackWarning": "Capacidad débil de Agent: solo admite llamadas a herramientas de respaldo heredadas",
@@ -2028,7 +2077,8 @@
       "cache": "Caché",
       "subscriptions": "Suscripciones",
       "auth": "Autorización",
-      "copy": "Copiar diagnóstico"
+      "copy": "Copiar diagnóstico",
+      "lastError": "Last error"
     }
   },
   "about": {
@@ -3281,7 +3331,9 @@
     "agentScopeUnsupported": "Las extensiones específicas de cada agente solo están disponibles para los agentes de DeepChat.",
     "scopeGlobalPlugins": "Esta página es global de la app: la instalación, habilitación y estado de proceso de los plugins oficiales se comparten entre todos los agentes DeepChat.",
     "scopeCurrentAgent": "Esta página es política del agente: los cambios solo afectan la disponibilidad de Skills/MCP de «{agent}», no las instalaciones globales.",
-    "currentAgentFallback": "agente actual"
+    "currentAgentFallback": "agente actual",
+    "backToWorkbench": "Back to Workbench",
+    "openSettingsSecurity": "Credentials & Permissions"
   },
   "debug": {
     "description": "Herramientas exclusivas para desarrollo que permiten previsualizar estados simulados y flujos guiados.",

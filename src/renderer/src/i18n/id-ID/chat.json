@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " Tunggu {count}",
     "unnamedFile": "file tanpa nama",
     "audioInputUnsupportedTitle": "Model saat ini tidak mendukung lampiran audio",
-    "audioInputUnsupportedDescription": "Model {model} tidak mendukung input audio, lampiran audio {count} telah diabaikan."
+    "audioInputUnsupportedDescription": "Model {model} tidak mendukung input audio, lampiran audio {count} telah diabaikan.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Lanjutkan antrean",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Bangun dan jelajahi"
+    "title": "Bangun dan jelajahi",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Ikhtisar tugas",

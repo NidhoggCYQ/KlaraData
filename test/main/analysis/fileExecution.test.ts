@@ -57,7 +57,20 @@ let directory: string,
   files: AnalysisFileExecutionService
 let task: AnalysisTask, sessionId: string, request: FileExecutionRequest
 let currentTask: string | null
+const backgroundLog = vi.fn(
+  async (_session: string, _id: string, _from?: number, _limit?: number) => ({
+    status: 'running' as 'running' | 'done' | 'error' | 'killed',
+    output: '',
+    totalLength: 0,
+    offloaded: false,
+    exitCode: null as number | null,
+    timedOut: false
+  })
+)
+const backgroundKill = vi.fn(async (_session: string, _id: string) => {})
 beforeEach(async () => {
+  backgroundLog.mockClear()
+  backgroundKill.mockClear()
   directory = await mkdtemp(path.join(tmpdir(), 'semapath-file-execution-'))
   db = new DatabaseSync(':memory:')
   const native = {
@@ -89,7 +102,9 @@ beforeEach(async () => {
     connection,
     analysis,
     root: path.join(directory, 'executions'),
+    nodeBinDir: path.join(directory, 'bundled', 'node'),
     changed: vi.fn(),
+    background: { log: backgroundLog, kill: backgroundKill },
     workspace: {
       isRegularSession: () => true,
       forSession: (id: string) => (id === sessionId ? currentTask : null)
@@ -106,6 +121,7 @@ beforeEach(async () => {
   }
 })
 afterEach(async () => {
+  await files.stopBackgroundTracking()
   db.close()
   if (
     path.dirname(directory) !== path.resolve(tmpdir()) ||
@@ -123,6 +139,96 @@ async function complete(
   await writeFile(prepared.env.PBI_RESULT_PATH, payload)
   return { prepared, delivery: await files.finish(sessionId, prepared.id, result) }
 }
+
+describe('Background file jobs', () => {
+  const enableBackground = () => {
+    new AnalysisTasksTable(db as never).save({ ...task, projectDir: directory })
+    return { ...request, background: true }
+  }
+
+  it('requires the bound directory and stops a running job without registering partial tables', async () => {
+    await expect(files.prepare({ ...request, background: true })).rejects.toMatchObject({
+      code: 'FILE_JOB_DIRECTORY'
+    })
+    const job = await files.prepare(enableBackground())
+    files.started(sessionId, job.id, directory)
+    backgroundLog.mockResolvedValue({
+      status: 'running',
+      output: 'phase one\n',
+      totalLength: 10,
+      exitCode: null,
+      offloaded: false,
+      timedOut: false
+    })
+    files.backgroundStarted(sessionId, job.id, 'process-cancel')
+    await vi.waitFor(() =>
+      expect(files.backgroundLog(task.id, job.id, 0).output).toBe('phase one\n')
+    )
+    await writeFile(job.env.PBI_RESULT_PATH, JSON.stringify(tables))
+    expect(await files.cancelBackground(task.id, job.id)).toBe(true)
+    expect(backgroundKill).toHaveBeenCalledWith(sessionId, 'process-cancel')
+    expect(files.backgroundJobs(task.id)[0]).toMatchObject({
+      state: 'failed',
+      issue: 'cancelled',
+      sources: []
+    })
+    expect(analysis.get(task.id).sources).toHaveLength(1)
+  })
+
+  it('persists incremental logs and publishes complete results after the background process finishes', async () => {
+    const job = await files.prepare(enableBackground())
+    files.started(sessionId, job.id, directory)
+    await writeFile(job.env.PBI_RESULT_PATH, JSON.stringify(tables))
+    backgroundLog.mockResolvedValueOnce({
+      status: 'running',
+      output: 'start\n',
+      totalLength: 6,
+      exitCode: null,
+      offloaded: false,
+      timedOut: false
+    })
+    backgroundLog.mockResolvedValueOnce({
+      status: 'done',
+      output: 'finish\n',
+      totalLength: 13,
+      exitCode: 0,
+      offloaded: false,
+      timedOut: false
+    })
+    files.backgroundStarted(sessionId, job.id, 'process-result')
+    await vi.waitFor(() => expect(files.backgroundJobs(task.id)[0].state).toBe('ready'), {
+      timeout: 6000
+    })
+    expect(backgroundLog).toHaveBeenCalledWith(sessionId, 'process-result', 6, 32768)
+    expect(files.backgroundLog(task.id, job.id, 6)).toEqual({
+      start: 6,
+      next: 13,
+      output: 'finish\n',
+      truncated: false
+    })
+    expect(files.backgroundJobs(task.id)[0].sources).toHaveLength(2)
+  })
+
+  it('keeps the output cursor and restores an unfinished job as interrupted on restart', async () => {
+    const job = await files.prepare(enableBackground())
+    files.started(sessionId, job.id, directory)
+    backgroundLog.mockResolvedValue({
+      status: 'running',
+      output: 'saved log',
+      totalLength: 9,
+      exitCode: null,
+      offloaded: false,
+      timedOut: false
+    })
+    files.backgroundStarted(sessionId, job.id, 'process-interrupted')
+    await vi.waitFor(() => expect(files.backgroundLog(task.id, job.id, 0).next).toBe(9))
+    await files.stopBackgroundTracking()
+    files.interruptOpen()
+    expect(files.backgroundJobs(task.id)[0]).toMatchObject({ state: 'interrupted', logCursor: 9 })
+    expect(files.backgroundLog(task.id, job.id, 0).output).toBe('saved log')
+    expect(analysis.get(task.id).sources).toHaveLength(1)
+  })
+})
 
 describe('Complete file table protocol', () => {
   it('keeps raw JSON numeric lexemes, booleans, null and precise string values without IEEE rounding', () => {
@@ -204,6 +310,7 @@ describe('Complete file table protocol', () => {
 describe('Execution provenance, atomic registration and recovery', () => {
   it('captures actual registered input identities, imports all tables and replays without another execution', async () => {
     const { prepared, delivery } = await complete()
+    expect(prepared.env.PATH).toBe(path.join(directory, 'bundled', 'node'))
     expect(delivery.state).toBe('ready')
     expect(delivery.sources).toHaveLength(2)
     expect(analysis.get(task.id).sources).toHaveLength(3)

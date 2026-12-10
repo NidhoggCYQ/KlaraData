@@ -202,6 +202,7 @@ export class AgentBashHandler {
 
     // Handle background execution
     if (background) {
+      options.signal?.throwIfAborted()
       return this.executeCommandBackground(command, resolvedTimeout, cwd, options)
     }
 
@@ -842,6 +843,7 @@ export class AgentBashHandler {
       resolvedEnvironment.preserveCommand
     )
 
+    options.signal?.throwIfAborted()
     options.beforeExecute?.({
       command: prepared.command,
       cwd: spawnCwd,

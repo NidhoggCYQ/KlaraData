@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
+import type { FrozenReportBody, ReportBody } from '@shared/analysisReportBody'
+import { businessReference } from '../businessGraph'
 import { analysisAncestors } from '../framework'
 import type { AnalysisTask } from '@shared/analysis'
+import { studyChartValueIds } from '@shared/analysisStudy'
 import {
   ReportSnapshotSchema,
   type ReportAnswer,
@@ -13,7 +16,11 @@ import { decimal, compare } from '../decimal'
 
 export const reportHash = (value: string | Buffer) =>
   createHash('sha256').update(value).digest('hex')
-export function freezeReportAnswer(task: AnalysisTask, reference: ReportAnswer): ReportSnapshot {
+export function freezeReportAnswer(
+  task: AnalysisTask,
+  reference: ReportAnswer,
+  body?: ReportBody
+): ReportSnapshot {
   const turn =
     reference.kind === 'turn' ? task.turns.find((turn) => turn.id === reference.id) : undefined
   const single =
@@ -40,14 +47,40 @@ export function freezeReportAnswer(task: AnalysisTask, reference: ReportAnswer):
   )
     throw new AnalysisError('INVALID_DRAFT')
   const validatedRuns = runs.map((run) => {
-    const { path: _path, boundAt: _boundAt, ...source } = run!.source
-    return { ...run!, source }
+    const strip = ({
+      path: _path,
+      boundAt: _boundAt,
+      ...source
+    }: NonNullable<typeof run>['source']) => source
+    const source = strip(run!.source)
+    const metric = run!.metric
+    return {
+      ...run!,
+      source,
+      ...(metric
+        ? {
+            metric: {
+              ...metric,
+              baselineSource: metric.baselineSource ? strip(metric.baselineSource) : undefined
+            }
+          }
+        : {})
+    }
   })
   const runFor = (key: string) => {
     const run = turn?.queryRuns.find((reference) => reference.key === key)
     if (!run) throw new AnalysisError('INVALID_DRAFT')
     return run.runId
   }
+  const frozenBody: FrozenReportBody | undefined = body?.map((block) => {
+    if (block.kind !== 'node') return block
+    const node = task.businessGraphs
+      ?.find((graph) => graph.version === block.graphVersion)
+      ?.nodes.find((item) => item.id === block.nodeId)
+    if (!node?.reference) throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+    businessReference(task, node.reference)
+    return { ...block, node }
+  })
   const snapshot = ReportSnapshotSchema.parse({
     version: 1,
     frozenAt: new Date().toISOString(),
@@ -73,6 +106,7 @@ export function freezeReportAnswer(task: AnalysisTask, reference: ReportAnswer):
           }
         ],
     derived: turn?.derived ?? [],
+    ...(frozenBody ? { body: frozenBody } : {}),
     ...(turn?.framework ? { framework: turn.framework, queryRuns: turn.queryRuns } : {}),
     ...(turn?.context
       ? {
@@ -105,37 +139,48 @@ export function validateReportSnapshot(snapshot: ReportSnapshot): void {
       throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
   }
   for (const run of snapshot.runs) {
-    validateDatasetEvidence(run)
+    if (run.metric) validateMetricEvidence(run)
+    else validateDatasetEvidence(run)
     if (!run.study) continue
     const ids = new Set(run.values.map((value) => value.id))
     const referenced = [
       ...run.study.statistics,
       ...run.study.rows.flatMap((row) => Object.values(row.values)),
-      ...run.study.charts.flatMap((chart) => [
-        chart.xThresholdId,
-        chart.yThresholdId,
-        ...chart.points.flatMap((point) => [
-          point.valueId,
-          point.xId,
-          point.yId,
-          point.sizeId,
-          point.lowerId,
-          point.q1Id,
-          point.medianId,
-          point.q3Id,
-          point.upperId,
-          point.startId,
-          point.endId,
-          ...(point.outlierIds ?? [])
-        ])
-      ])
-    ].filter((id): id is string => !!id)
+      ...run.study.charts.flatMap(studyChartValueIds)
+    ]
     if (
       ids.size !== run.values.length ||
       referenced.some((id) => !ids.has(id)) ||
       run.study.method !== run.plan.study?.method
     )
       throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+  }
+  for (const block of snapshot.body ?? []) {
+    if (block.kind === 'paragraph' || block.kind === 'action') continue
+    if (block.kind === 'node') {
+      const reference = block.node.reference
+      if (
+        block.nodeId !== block.node.id ||
+        !reference ||
+        !snapshot.runs.some(
+          (run) =>
+            run.id === reference.runId &&
+            run.answer.candidateHash === reference.candidateHash &&
+            run.values.some((value) => value.id === reference.valueId)
+        )
+      )
+        throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+    } else if ('runId' in block) {
+      const run = snapshot.runs.find((item) => item.id === block.runId)
+      if (
+        !run ||
+        (block.kind === 'fact' && !run.values.some((value) => value.id === block.valueId)) ||
+        (block.kind === 'chart' &&
+          !snapshot.views.some((view) => view.runId === run.id && view.chart !== 'table'))
+      )
+        throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+      if (block.kind === 'table' && run.values.length > 200) throw new AnalysisError('REPORT_LIMIT')
+    }
   }
   for (const fact of snapshot.derived) {
     if (
@@ -216,6 +261,64 @@ export function validateReportSnapshot(snapshot: ReportSnapshot): void {
     throw new AnalysisError('REPORT_LIMIT')
 }
 
+function validateMetricEvidence(run: ReportRun) {
+  const { current, baseline, baselineSource, comparison, facts } = run.metric!
+  const ids = new Set(run.values.map((value) => value.id))
+  if (
+    current.status !== 'ok' ||
+    current.binding.sourceId !== run.source.id ||
+    current.binding.sheet !== run.plan.sheet ||
+    current.binding.headerRow !== run.plan.headerRow ||
+    !facts.current ||
+    !!baseline !== !!baselineSource ||
+    !!baseline !== !!comparison ||
+    (baseline &&
+      (baseline.status !== 'ok' ||
+        baseline.binding.sourceId !== baselineSource?.id ||
+        comparison?.status !== 'ok' ||
+        !facts.baseline ||
+        !facts.difference)) ||
+    ids.size !== run.values.length ||
+    ids.size !== new Set(Object.values(facts)).size ||
+    Object.values(facts).some((id) => !ids.has(id))
+  )
+    throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+  for (const value of run.values)
+    for (const input of value.inputs) {
+      const binding =
+        input.side === 'current'
+          ? current.binding
+          : input.side === 'baseline'
+            ? baseline?.binding
+            : undefined
+      if (
+        !binding ||
+        !/^[A-Z]{1,3}[1-9]\d*$/.test(input.cell) ||
+        Number(input.cell.match(/\d+$/)?.[0]) !== input.row ||
+        input.row <= binding.headerRow
+      )
+        throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+    }
+  const forSide = (side: 'current' | 'baseline') =>
+    run.values.map((value) => ({
+      ...value,
+      inputs: value.inputs.filter((input) => input.side === side)
+    }))
+  validateDatasetEvidence({ ...run, values: forSide('current') })
+  if (baseline && baselineSource)
+    validateDatasetEvidence({
+      ...run,
+      source: baselineSource,
+      plan: {
+        ...run.plan,
+        sourceId: baseline.binding.sourceId,
+        sheet: baseline.binding.sheet,
+        headerRow: baseline.binding.headerRow
+      },
+      values: forSide('baseline')
+    })
+}
+
 function validateDatasetEvidence(run: ReportRun) {
   const origin = run.source.origin
   if (!origin) return
@@ -288,7 +391,7 @@ function validateDatasetEvidence(run: ReportRun) {
         !!powerBi.tenantId &&
         !!powerBi.environment &&
         powerBi.transport !== 'adomd')
-  if (origin.kind === 'mysql' || origin.kind === 'powerbi') {
+  if (origin.kind === 'mysql' || origin.kind === 'postgres' || origin.kind === 'powerbi') {
     if (
       (origin.acquisition && origin.acquisition.querySha256 !== reportHash(origin.query ?? '')) ||
       !origin.query ||
@@ -319,7 +422,7 @@ function validateDatasetEvidence(run: ReportRun) {
         (p.kind === 'file_execution' && !validExecution(p.fileExecution)) ||
         (p.acquisition && p.acquisition.querySha256 !== reportHash(p.query ?? '')) ||
         !/^[a-f0-9]{64}$/.test(p.sha256) ||
-        (['mysql', 'powerbi'].includes(p.kind) &&
+        (['mysql', 'postgres', 'powerbi'].includes(p.kind) &&
           (!p.query || !p.result || !validResult(p.result))) ||
         (p.kind === 'powerbi' &&
           (!validPowerBi(p.query, p.powerBi) || p.database !== p.powerBi?.modelId))

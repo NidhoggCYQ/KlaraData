@@ -464,16 +464,19 @@ export class AcpLaunchSpecService {
 
     this.validateTarEntries(archivePath)
     execFileSync('tar', ['-xf', archivePath, '-C', targetDir], {
-      stdio: 'ignore'
+      stdio: 'ignore',
+      windowsHide: true
     })
   }
 
   private validateTarEntries(archivePath: string): void {
     const listed = execFileSync('tar', ['-tf', archivePath], {
-      encoding: 'utf-8'
+      encoding: 'utf-8',
+      windowsHide: true
     })
     const verboseListed = execFileSync('tar', ['-tvf', archivePath], {
-      encoding: 'utf-8'
+      encoding: 'utf-8',
+      windowsHide: true
     })
 
     const entries = listed.split(/\r?\n/).filter((entry) => entry.trim().length > 0)

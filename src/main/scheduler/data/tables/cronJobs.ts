@@ -13,6 +13,7 @@ import {
   type CronJobRuntimeSettings,
   type CronJobStatus
 } from '@shared/cronJobs'
+import { CRON_JOB_TARGET_SQL } from '../../jobTarget'
 import { BaseTable } from '@/data/baseTable'
 
 export interface CronJobRow {
@@ -337,8 +338,7 @@ export class CronJobsTable extends BaseTable {
          FROM cron_jobs
          WHERE enabled = 1
            AND status = 'ready'
-           AND agent_id IS NOT NULL
-           AND task_prompt != ''`
+           AND ${CRON_JOB_TARGET_SQL}`
       )
       .get() as { count: number } | undefined
     return row?.count ?? 0
@@ -351,8 +351,7 @@ export class CronJobsTable extends BaseTable {
          FROM cron_jobs
          WHERE enabled = 1
            AND status = 'ready'
-           AND agent_id IS NOT NULL
-           AND task_prompt != ''
+           AND ${CRON_JOB_TARGET_SQL}
            AND next_run_at IS NOT NULL`
       )
       .get() as { next_run_at: number | null } | undefined

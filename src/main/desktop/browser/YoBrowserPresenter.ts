@@ -140,9 +140,11 @@ export class YoBrowserPresenter implements IYoBrowserPresenter {
     if (!normalizedSessionId) {
       throw new Error('sessionId is required')
     }
-    if (!url.trim()) {
+    const trimmedUrl = url.trim()
+    if (!trimmedUrl) {
       throw new Error('url is required')
     }
+    assertAllowedBrowserUrl(trimmedUrl)
 
     const resolvedHostWindowId = hostWindowId ?? this.resolveHostWindowId()
     if (resolvedHostWindowId == null) {
@@ -1796,6 +1798,25 @@ export class YoBrowserPresenter implements IYoBrowserPresenter {
         sessionId: target.sessionId,
         runId: target.runId
       })
+    )
+  }
+}
+
+const ALLOWED_BROWSER_PROTOCOLS = new Set(['http:', 'https:', 'data:'])
+
+function assertAllowedBrowserUrl(url: string): void {
+  if (url === 'about:blank') {
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`Invalid browser URL: ${url}`)
+  }
+  if (!ALLOWED_BROWSER_PROTOCOLS.has(parsed.protocol)) {
+    throw new Error(
+      `Unsupported browser URL protocol "${parsed.protocol}". Only http, https, data, and about:blank are allowed.`
     )
   }
 }

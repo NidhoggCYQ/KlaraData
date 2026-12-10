@@ -6,6 +6,9 @@ import {
   FrameDecisionSchema,
   RowScopeSchema
 } from './analysisFramework'
+import { ANALYSIS_MATERIAL_LIMIT, AnalysisMaterialSchema } from './analysisMaterial'
+import { BusinessGraphVersionSchema } from './analysisBusinessGraph'
+import { MetricEntrySchema, MetricResultSchema, MetricSideSchema } from './analysisMetric'
 import { ChartKindSchema, StudyPlanSchema, StudyResultSchema } from './analysisStudy'
 import { SourceOriginSchema, OriginCellSchema } from './analysisData'
 import { RetrievalSelectionSchema, RetrievalTraceSchema } from './analysisAcquisition'
@@ -13,6 +16,7 @@ import { RetrievalSelectionSchema, RetrievalTraceSchema } from './analysisAcquis
 export const AnalysisErrorCodes = [
   'WORKSPACE_SESSION_MISSING',
   'WORKSPACE_CONFLICT',
+  'FILE_JOB_DIRECTORY',
   'ANALYSIS_TOOL_ARGUMENTS',
   'ANALYSIS_TOOL_REPLAY',
   'ANALYSIS_TOOL_INTERRUPTED',
@@ -32,6 +36,7 @@ export const AnalysisErrorCodes = [
   'FILE_LIMIT',
   'INVALID_WORKBOOK',
   'SOURCE_CHANGED',
+  'SOURCE_ALREADY_BOUND',
   'INVALID_COLUMN',
   'INVALID_NUMBER',
   'FORMULA_CACHE_MISSING',
@@ -58,6 +63,23 @@ export const AnalysisErrorCodes = [
   'REPORT_FILE_MISSING',
   'REPORT_INTERRUPTED',
   'REPORT_SAVE_FAILED',
+  'CHECK_SCHEDULE',
+  'CHECK_UNAVAILABLE',
+  'MATERIAL_TYPE',
+  'MATERIAL_FORMAT',
+  'MATERIAL_LIMIT',
+  'MATERIAL_UNREADABLE',
+  'MATERIAL_MISSING',
+  'MATERIAL_CHANGED',
+  'MATERIAL_SAVE',
+  'GRAPH_LIMIT',
+  'GRAPH_STRUCTURE',
+  'GRAPH_REFERENCE',
+  'GRAPH_SCOPE',
+  'METRIC_FIELDS',
+  'METRIC_PERIOD',
+  'METRIC_LIMIT',
+  'METRIC_NOT_COMPARABLE',
   'METHOD_REQUIREMENTS',
   'METHOD_DATA_LIMIT',
   'CHART_NOT_APPLICABLE',
@@ -95,7 +117,9 @@ export const AnalysisErrorCodes = [
   'PBI_TENANT_DISABLED',
   'PBI_THROTTLED',
   'PBI_METADATA_UNAVAILABLE',
-  'PBI_SECRET_UNAVAILABLE'
+  'PBI_SECRET_UNAVAILABLE',
+  'PBI_WRITEBACK_DISABLED',
+  'PBI_APPROVAL_INVALID'
 ] as const
 export type AnalysisErrorCode = (typeof AnalysisErrorCodes)[number]
 export const AnalysisColumnSchema = z.object({ key: z.string(), label: z.string() })
@@ -157,7 +181,8 @@ export const AnalysisValueSchema = z.object({
       row: z.number().int(),
       cell: z.string(),
       value: z.string(),
-      origin: z.array(OriginCellSchema).optional()
+      origin: z.array(OriginCellSchema).optional(),
+      side: MetricSideSchema.optional()
     })
   ),
   formula: z.string().optional(),
@@ -188,6 +213,7 @@ export const AnalysisRunSchema = z.object({
   }),
   chart: z.object({ kind: ChartKindSchema, evidenceId: z.string() }),
   study: StudyResultSchema.optional(),
+  metric: MetricResultSchema.extend({ baselineSource: AnalysisSourceSchema.optional() }).optional(),
   answer: z.object({
     status: z.enum(['draft', 'published']),
     candidateHash: z.string(),
@@ -405,6 +431,9 @@ export const AnalysisTaskSchema = z.object({
   updatedAt: z.string(),
   sources: z.array(AnalysisSourceSchema),
   runs: z.array(AnalysisRunSchema),
+  metrics: z.array(MetricEntrySchema).max(100).optional(),
+  businessGraphs: z.array(BusinessGraphVersionSchema).max(100).optional(),
+  materials: z.array(AnalysisMaterialSchema).max(ANALYSIS_MATERIAL_LIMIT).optional(),
   turns: z.array(NaturalTurnSchema).default([])
 })
 export const AnalysisTaskSummarySchema = AnalysisTaskSchema.pick({
@@ -444,6 +473,17 @@ export const AnalysisPreviewSchema = z.object({
 })
 export type AnalysisPlan = z.infer<typeof AnalysisPlanSchema>
 export type AnalysisSource = z.infer<typeof AnalysisSourceSchema>
+
+export function isSameAnalysisSourceVersion(
+  active: AnalysisSource | undefined,
+  historical: AnalysisSource
+): active is AnalysisSource {
+  return (
+    active?.id === historical.id &&
+    active.sha256 === historical.sha256 &&
+    (active.path === historical.path || (!!active.origin && !!historical.origin))
+  )
+}
 export type AnalysisRun = z.infer<typeof AnalysisRunSchema>
 export type AnalysisTask = z.infer<typeof AnalysisTaskSchema>
 export type AnalysisTaskSummary = z.infer<typeof AnalysisTaskSummarySchema>

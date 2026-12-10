@@ -9,14 +9,20 @@ function buildPowerBiBridge() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const cache =
     process.env.SEMAPATH_DEV_CACHE ??
-    path.join(homedir(), 'Documents', 'ChatGPT', '数据分析工具开发', 'SemaPath开发缓存')
+    path.join(homedir(), 'Documents', 'ChatGPT', 'sp数据分析应用开发', 'SemaPath开发缓存')
   const sdk = process.env.SEMAPATH_DOTNET_ROOT ?? path.join(cache, 'toolchains', 'dotnet-10.0.403')
   const dotnet = path.join(sdk, 'dotnet.exe')
-  if (!existsSync(dotnet))
+  const output = path.join(root, 'out', 'powerbi-bridge')
+  const existingExe = path.join(output, 'SemaPath.PowerBiBridge.exe')
+  if (!existsSync(dotnet)) {
+    if (existsSync(existingExe)) {
+      console.log('[build-powerbi-bridge] .NET SDK not present; reusing existing built bridge.')
+      return
+    }
     throw new Error(
       'Power BI bridge SDK missing: configure SEMAPATH_DOTNET_ROOT or prepare pinned .NET 10.0.403 in the external development cache'
     )
-  const output = path.join(root, 'out', 'powerbi-bridge')
+  }
   const packages = path.join(cache, 'nuget')
   const artifacts = path.join(cache, 'powerbi-build')
   mkdirSync(output, { recursive: true })

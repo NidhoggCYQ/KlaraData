@@ -2,6 +2,7 @@ import logger from '@shared/logger'
 // src/main/desktop/window/index.ts
 import {
   BrowserWindow,
+  nativeTheme,
   shell,
   nativeImage,
   screen,
@@ -30,6 +31,14 @@ import { openExternalUrl } from '@/lib/externalUrl'
 import { activateAppOnMac } from '@/lib/activateApp'
 import { DEEPCHAT_EVENT_CHANNEL } from '@shared/contracts/channels'
 import { createDeepchatEventEnvelope } from '@shared/contracts/events'
+import { PRODUCT_NAME } from '@shared/productIdentity'
+
+function resolveWindowBackgroundColor(): string {
+  if (process.platform === 'darwin') {
+    return '#00ffffff'
+  }
+  return nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff'
+}
 
 type PendingSettingsMessage = {
   channel: string
@@ -652,12 +661,12 @@ export class WindowPresenter implements IWindowPresenter {
       show: false, // 先隐藏窗口，等待 ready-to-show 以避免白屏
       autoHideMenuBar: true, // 隐藏菜单栏
       icon: iconFile, // 设置图标
+      title: PRODUCT_NAME,
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : undefined, // macOS 风格标题栏
       transparent: process.platform === 'darwin', // macOS 标题栏透明
       vibrancy: process.platform === 'darwin' ? 'under-window' : undefined, // macOS 磨砂效果
       visualEffectState: process.platform === 'darwin' ? 'followWindow' : undefined,
-      backgroundMaterial: process.platform === 'win32' ? 'mica' : undefined, // Windows 11 材质效果
-      backgroundColor: '#00ffffff', // 透明背景色
+      backgroundColor: resolveWindowBackgroundColor(), // Windows 下使用实心主题底色，避免 Mica + 透明背景产生半透明空框
       maximizable: true, // 允许最大化
       frame: process.platform === 'darwin', // macOS 无边框
       hasShadow: true, // macOS 阴影
@@ -680,7 +689,7 @@ export class WindowPresenter implements IWindowPresenter {
     const windowId = appWindow.id
     this.windows.set(windowId, appWindow) // 将窗口实例存入 Map
 
-    managedWindowState.manage(appWindow) // 管理窗口状态
+    let windowStateManaged = false
     this.setupManagedWindowOpenHandler(appWindow)
     // 应用内容保护设置
     const contentProtectionEnabled = this.settings.getContentProtectionEnabled()
@@ -693,10 +702,14 @@ export class WindowPresenter implements IWindowPresenter {
 
     // --- 窗口事件监听 ---
 
-    // 窗口准备就绪时显示
+    // 窗口准备就绪时显示（延迟到首绘完成后再接入 windowStateManager，防止 maximize() 提前弹出未渲染空框）
     appWindow.on('ready-to-show', () => {
       logger.info(`Window ${windowId} is ready to show.`)
       if (!appWindow.isDestroyed()) {
+        if (!windowStateManaged) {
+          managedWindowState.manage(appWindow)
+          windowStateManaged = true
+        }
         appWindow.show()
         appWindow.focus()
         activateAppOnMac()
@@ -883,7 +896,9 @@ export class WindowPresenter implements IWindowPresenter {
         this.mainWindowId = null
         this.mainWindowHiddenByClose = false
       }
-      managedWindowState.unmanage() // 停止管理窗口状态
+      if (windowStateManaged) {
+        managedWindowState.unmanage() // 停止管理窗口状态
+      }
       this.tabPresenter.handleWindowClosed(windowIdBeingClosed)
       this.publishWindowStateChanged(windowIdBeingClosed, false)
       logger.info(
@@ -906,15 +921,15 @@ export class WindowPresenter implements IWindowPresenter {
     // Standalone browser renderer has been removed. All windows load the main chat shell.
     if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
       logger.info(
-        `Loading main renderer URL in dev mode: ${process.env['ELECTRON_RENDERER_URL']}#/analysis`
+        `Loading main renderer URL in dev mode: ${process.env['ELECTRON_RENDERER_URL']}#/chat`
       )
-      appWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/analysis')
+      appWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/chat')
     } else {
       logger.info(
         `Loading packaged main renderer file: ${join(__dirname, '../renderer/index.html')}`
       )
       appWindow.loadFile(join(__dirname, '../renderer/index.html'), {
-        hash: '/analysis'
+        hash: '/chat'
       })
     }
 
@@ -1323,13 +1338,12 @@ export class WindowPresenter implements IWindowPresenter {
       fullscreenable: false,
 
       icon: iconFile,
-      title: 'DeepChat - Settings',
+      title: `${PRODUCT_NAME} - Settings`,
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : undefined,
       transparent: process.platform === 'darwin',
       vibrancy: process.platform === 'darwin' ? 'under-window' : undefined,
       visualEffectState: process.platform === 'darwin' ? 'followWindow' : undefined,
-      backgroundMaterial: process.platform === 'win32' ? 'mica' : undefined,
-      backgroundColor: '#00ffffff',
+      backgroundColor: resolveWindowBackgroundColor(),
       maximizable: true,
       minimizable: true,
       frame: process.platform === 'darwin',
@@ -1362,8 +1376,7 @@ export class WindowPresenter implements IWindowPresenter {
       })
     }
 
-    // Manage window state to track position and size changes
-    settingsWindowState.manage(settingsWindow)
+    let settingsWindowStateManaged = false
     // Ensure links with target="_blank" open in the user's default browser
     settingsWindow.webContents.setWindowOpenHandler(({ url }) => {
       openExternalUrl(url, 'settings window')
@@ -1380,6 +1393,10 @@ export class WindowPresenter implements IWindowPresenter {
         `[Startup][Settings][Main] ready-to-show windowId=${windowId} elapsed=${Date.now() - settingsStartupStart}ms`
       )
       if (!settingsWindow.isDestroyed()) {
+        if (!settingsWindowStateManaged) {
+          settingsWindowState.manage(settingsWindow)
+          settingsWindowStateManaged = true
+        }
         settingsWindow.show()
       }
     })
@@ -1395,7 +1412,9 @@ export class WindowPresenter implements IWindowPresenter {
     settingsWindow.on('closed', () => {
       logger.info(`Settings window ${windowId} closed.`)
       // Unmanage window state when window is closed
-      settingsWindowState.unmanage()
+      if (settingsWindowStateManaged) {
+        settingsWindowState.unmanage()
+      }
       this.startupWorkloadCoordinator?.cancelTarget('settings')
       this.settingsWindow = null
       this.resetSettingsWindowState(true)

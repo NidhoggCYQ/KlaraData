@@ -89,7 +89,14 @@
     "fileUploadFailedMore": "Tunggu {count}",
     "unnamedFile": "fail tanpa nama",
     "audioInputUnsupportedTitle": "Model semasa tidak menyokong lampiran audio",
-    "audioInputUnsupportedDescription": "Model {model} tidak menyokong input audio, lampiran audio {count} telah diabaikan."
+    "audioInputUnsupportedDescription": "Model {model} tidak menyokong input audio, lampiran audio {count} telah diabaikan.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Sambung baris gilir",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Bina dan teroka"
+    "title": "Bina dan teroka",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Gambaran keseluruhan tugas",

@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " y {count} más",
     "unnamedFile": "archivo sin nombre",
     "audioInputUnsupportedTitle": "El modelo actual no admite adjuntos de audio",
-    "audioInputUnsupportedDescription": "El modelo {model} no admite entrada de audio. Se han ignorado {count} adjuntos de audio."
+    "audioInputUnsupportedDescription": "El modelo {model} no admite entrada de audio. Se han ignorado {count} adjuntos de audio.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Reanudar cola",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Construir y explorar"
+    "title": "Construir y explorar",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Resumen de tareas",

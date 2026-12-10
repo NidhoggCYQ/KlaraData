@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { zipSync } from 'fflate'
 import { test, expect } from '../fixtures/electronApp'
 import { waitForAppReady } from '../helpers/wait'
 
@@ -132,4 +135,60 @@ test('Plugins Skills exposes read-only skill routes through typed bridge @smoke'
       await expect(skillsPage.getByTestId('plugins-skill-detail-enabled-agents')).toBeVisible()
     }
   }
+})
+
+test('Skills register a local folder and ZIP and preserve a disabled assignment on update @smoke', async ({
+  app
+}, info) => {
+  const folder = info.outputPath('local-data-check')
+  const manifest = path.join(folder, 'SKILL.md')
+  const content = (name: string, body: string) =>
+    ['---', 'name: ' + name, 'description: Isolated offline test fixture', '---', '', body].join(
+      '\r\n'
+    )
+  await mkdir(folder, { recursive: true })
+  await writeFile(manifest, content('local-data-check', '# Verify sample data'))
+  const zipped = info.outputPath('archived-data-check.zip')
+  await writeFile(
+    zipped,
+    zipSync({ 'SKILL.md': Buffer.from(content('archived-data-check', '# Confirm exact data')) })
+  )
+  await waitForAppReady(app.page)
+  await app.page.evaluate(() => {
+    window.location.hash = '#/plugins/skills'
+  })
+  const library = app.page.getByTestId('plugins-skills-page')
+  await expect(library).toBeVisible()
+  const installed = await app.page.evaluate(
+    ({ folderPath, zipPath }) =>
+      Promise.all([
+        window.deepchat.invoke('skills.installFromFolder', { agentId: 'deepchat', folderPath }),
+        window.deepchat.invoke('skills.installFromZip', { agentId: 'deepchat', zipPath })
+      ]),
+    { folderPath: folder, zipPath: zipped }
+  )
+  expect(installed.map(({ result }) => result)).toMatchObject([
+    { success: true, skillName: 'local-data-check' },
+    { success: true, skillName: 'archived-data-check' }
+  ])
+  await expect(app.page.getByTestId('plugin-skill-local-data-check')).toBeVisible()
+  await app.page.getByTestId('plugin-skill-archived-data-check').click()
+  await expect(app.page.getByTestId('plugins-skill-detail-enabled-agents')).toBeVisible()
+  await writeFile(manifest, content('local-data-check', '# Updated offline sample'))
+  const updated = await app.page.evaluate(async (folderPath) => {
+    await window.deepchat.invoke('skills.setDisabled', {
+      agentId: 'deepchat',
+      name: 'local-data-check',
+      disabled: true
+    })
+    const response = await window.deepchat.invoke('skills.installFromFolder', {
+      agentId: 'deepchat',
+      folderPath,
+      options: { overwrite: true }
+    })
+    const { skills } = await window.deepchat.invoke('skills.listAll', {})
+    return { response, skill: skills.find((item) => item.name === 'local-data-check') }
+  }, folder)
+  expect(updated.response.result.success).toBe(true)
+  expect(updated.skill?.assignedAgentIds).not.toContain('deepchat')
 })

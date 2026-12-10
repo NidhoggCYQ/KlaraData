@@ -10,7 +10,8 @@ import {
 } from '@shared/analysisWorkspace'
 import { AnalysisToolInputSchemas as schemas } from '@shared/analysisTools'
 import { ANALYSIS_CHARTS, METHOD_RULES, StudyPlanSchema } from '@shared/analysisStudy'
-import { naturalTurnHash, candidateHash } from './integrity'
+import { assertRunIntegrity, verifiedTurnRuns } from './integrity'
+import { assertAnalysisSource } from './executionSources'
 import type { DatabaseConnectionProvider } from '@/data/databaseConnection'
 import type { AnalysisRun, AnalysisModel } from '@shared/analysis'
 import type { AgentToolCallResult } from '@/tool/agentTools/agentToolManager'
@@ -23,6 +24,25 @@ import { describeSource } from './workerClient'
 import { AnalysisToolOperationsTable } from './data/analysisWorkspace'
 import { AnalysisError } from './errors'
 import type { AnalysisFileExecutionService } from './fileExecutionService'
+
+const resultReads = new Set<AnalysisToolName>([
+  'analysis_get',
+  'answer_resume',
+  'analysis_evidence'
+])
+const durableTools = new Set<AnalysisToolName>([
+  'datasource_query',
+  'answer_submit',
+  'answer_confirm',
+  'report_export'
+])
+type ReviewReceipt = {
+  id: string
+  turnId: string
+  hash: string
+  providerId: string
+  modelId: string
+}
 
 const descriptions: Record<AnalysisToolName, string> = {
   datasource_context:
@@ -230,13 +250,14 @@ export class AnalysisToolService {
     const controller = new AbortController()
     let finishJob!: () => void
     this.jobs.set(controller, new Promise<void>((resolve) => (finishJob = resolve)))
-    const abort = () => controller.abort(options.signal?.reason)
+    const abort = () => controller.abort(new AnalysisError('ANALYSIS_CANCELLED'))
     options.signal?.addEventListener('abort', abort, { once: true })
     if (options.signal?.aborted) abort()
     const timer = setTimeout(() => controller.abort(new AnalysisError('MODEL_TIMEOUT')), 300000)
     try {
       controller.signal.throwIfAborted()
       const previous = this.table.get(id)
+      let cached: { reviewReceipt?: ReviewReceipt } | undefined
       if (previous) {
         if (
           previous.digest !== hash ||
@@ -244,32 +265,41 @@ export class AnalysisToolService {
           previous.sessionId !== sessionId
         )
           throw new AnalysisError('ANALYSIS_TOOL_REPLAY')
-        if (previous.state === 'succeeded' && previous.result)
-          return this.response(JSON.parse(previous.result))
-        throw new AnalysisError(
-          previous.state === 'running' && this.active.has(id) ? 'BUSY' : 'ANALYSIS_TOOL_INTERRUPTED'
-        )
+        if (previous.state !== 'succeeded' || previous.result == null)
+          throw new AnalysisError(
+            previous.state === 'running' && this.active.has(id)
+              ? 'BUSY'
+              : 'ANALYSIS_TOOL_INTERRUPTED'
+          )
+        cached = JSON.parse(previous.result)
+        if (!resultReads.has(name)) return this.response(cached)
+      } else {
+        this.table.begin({ id, taskId, sessionId, tool: name, digest: hash })
+        this.active.add(id)
+        this.notifyChanged(taskId)
       }
-      this.table.begin({ id, taskId, sessionId, tool: name, digest: hash })
-      this.active.add(id)
-      this.notifyChanged(taskId)
       try {
-        const data = await this.execute(name, input, taskId, sessionId, session, controller.signal)
+        const data = await this.execute(
+          name,
+          input,
+          taskId,
+          sessionId,
+          session,
+          controller.signal,
+          cached
+        )
+        if (!durableTools.has(name)) controller.signal.throwIfAborted()
         const serialized = JSON.stringify(data)
         if (Buffer.byteLength(serialized, 'utf8') > 8 * 1024 * 1024)
           throw new AnalysisError('ANALYSIS_CONTEXT_LIMIT')
         // A successful durable operation is preserved even if cancellation arrives immediately
         // after its atomic commit. Replay never recalculates or publishes a second copy.
-        this.table.finish(id, 'succeeded', serialized, null)
+        if (!previous) this.table.finish(id, 'succeeded', serialized, null)
         return this.response(data)
       } catch (error) {
-        const code =
-          error instanceof AnalysisError
-            ? error.code
-            : controller.signal.aborted
-              ? 'ANALYSIS_CANCELLED'
-              : 'STORAGE_ERROR'
-        this.table.finish(id, 'failed', null, code)
+        const failure = controller.signal.aborted ? controller.signal.reason : error
+        const code = failure instanceof AnalysisError ? failure.code : 'STORAGE_ERROR'
+        if (!previous) this.table.finishFailure(id, code)
         return this.response(
           {
             ok: false,
@@ -280,8 +310,10 @@ export class AnalysisToolService {
           true
         )
       } finally {
-        this.active.delete(id)
-        this.notifyChanged(taskId)
+        if (!previous) {
+          this.active.delete(id)
+          this.notifyChanged(taskId)
+        }
       }
     } finally {
       clearTimeout(timer)
@@ -309,7 +341,8 @@ export class AnalysisToolService {
     taskId: string,
     sessionId: string,
     session: ConversationSessionInfo,
-    signal: AbortSignal
+    signal: AbortSignal,
+    cached?: { reviewReceipt?: ReviewReceipt }
   ): Promise<unknown> {
     const analysis = this.deps.analysis
     signal.throwIfAborted()
@@ -348,6 +381,7 @@ export class AnalysisToolService {
         if (input.sourceId) {
           const source = task.sources.find((s) => s.id === input.sourceId)
           if (!source) throw new AnalysisError('NOT_FOUND')
+          await assertAnalysisSource(task, source)
           return { catalog: await describeSource(source, signal), previewOnly: true }
         }
         return this.deps.retrieval.use(
@@ -437,8 +471,9 @@ export class AnalysisToolService {
       case 'analysis_evidence': {
         const input = schemas.analysis_evidence.parse(raw)
         const run = task.runs.find((r) => r.id === input.runId)
-        if (!run || candidateHash(run) !== run.answer.candidateHash)
-          throw new AnalysisError('INVALID_DRAFT')
+        if (!run) throw new AnalysisError('INVALID_DRAFT')
+        assertRunIntegrity(run)
+        if (run.answer.status === 'draft') await assertAnalysisSource(task, run.source)
         const values = input.valueId ? run.values.filter((v) => v.id === input.valueId) : run.values
         if (input.valueId && !values.length) throw new AnalysisError('NOT_FOUND')
         return {
@@ -478,25 +513,33 @@ export class AnalysisToolService {
             : schemas.answer_resume.parse(raw)
         if (input.turnId) {
           const turn = task.turns.find((t) => t.id === input.turnId)
-          if (!turn || naturalTurnHash(turn, task) !== turn.answer.candidateHash)
-            throw new AnalysisError('INVALID_DRAFT')
+          if (!turn) throw new AnalysisError('INVALID_DRAFT')
+          const runs = verifiedTurnRuns(turn, task)
+          if (turn.answer.status === 'published')
+            return { candidate: turn, runs: runs.map(publicRun) }
+
+          for (const run of runs) await assertAnalysisSource(task, run.source)
+          const reviewReceipt = cached
+            ? cached.reviewReceipt
+            : {
+                id: randomUUID(),
+                turnId: turn.id,
+                hash: turn.answer.candidateHash,
+                providerId: session.providerId,
+                modelId: session.modelId
+              }
           return {
             candidate: turn,
-            runs: turn.queryRuns.map((ref) =>
-              publicRun(task.runs.find((r) => r.id === ref.runId)!)
-            ),
-            reviewReceipt: {
-              id: randomUUID(),
-              turnId: turn.id,
-              hash: turn.answer.candidateHash,
-              providerId: session.providerId,
-              modelId: session.modelId
-            }
+            runs: runs.map(publicRun),
+            reviewReceipt:
+              reviewReceipt?.hash === turn.answer.candidateHash ? reviewReceipt : undefined
           }
         }
         if ('runId' in input && input.runId) {
           const run = task.runs.find((r) => r.id === input.runId)
           if (!run) throw new AnalysisError('NOT_FOUND')
+          assertRunIntegrity(run)
+          if (run.answer.status === 'draft') await assertAnalysisSource(task, run.source)
           return { run: publicRun(run) }
         }
         return {

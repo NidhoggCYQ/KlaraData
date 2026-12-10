@@ -52,4 +52,38 @@ export class AnalysisTasksTable extends BaseTable {
       )
     return validated
   }
+  delete(id: string): boolean {
+    const existingTables = new Set(
+      (
+        this.db
+          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'replica_%'")
+          .all() as Array<{ name: string }>
+      ).map((row) => row.name)
+    )
+    const run = this.db.transaction(() => {
+      if (existingTables.has('replica_analysis_sessions')) {
+        this.db.prepare('DELETE FROM replica_analysis_sessions WHERE task_id = ?').run(id)
+      }
+      if (existingTables.has('replica_analysis_tool_operations')) {
+        this.db.prepare('DELETE FROM replica_analysis_tool_operations WHERE task_id = ?').run(id)
+      }
+      if (existingTables.has('replica_analysis_contexts')) {
+        this.db.prepare('DELETE FROM replica_analysis_contexts WHERE task_id = ?').run(id)
+      }
+      if (existingTables.has('replica_analysis_reports')) {
+        this.db.prepare('DELETE FROM replica_analysis_reports WHERE task_id = ?').run(id)
+      }
+      if (existingTables.has('replica_file_executions')) {
+        this.db.prepare('DELETE FROM replica_file_executions WHERE task_id = ?').run(id)
+      }
+      if (existingTables.has('replica_analysis_ui')) {
+        this.db
+          .prepare('DELETE FROM replica_analysis_ui WHERE id = ? OR id = ?')
+          .run(`panels:${id}`, `task:${id}`)
+      }
+      const res = this.db.prepare('DELETE FROM replica_analysis_tasks WHERE id = ?').run(id)
+      return res.changes > 0
+    })
+    return run()
+  }
 }

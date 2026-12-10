@@ -1,13 +1,13 @@
 {
   "name": "semapath-replica",
   "version": "0.1.0-beta.1",
-  "description": "独立的 SemaPath 风格 Excel 数据分析桌面应用预览版",
+  "description": "KlaraData 本地智能数据分析工作台桌面应用",
   "main": "./out/main/index.js",
   "author": "NidhoggCYQ",
-  "homepage": "https://github.com/NidhoggCYQ/semapath-replica",
+  "homepage": "https://github.com/NidhoggCYQ/KlaraData",
   "repository": {
     "type": "git",
-    "url": "https://github.com/NidhoggCYQ/semapath-replica.git"
+    "url": "https://github.com/NidhoggCYQ/KlaraData.git"
   },
   "type": "module",
   "engines": {
@@ -139,6 +139,7 @@
     "compare-versions": "^6.1.1",
     "cron-parser": "^5.6.1",
     "cross-spawn": "^7.0.6",
+    "d3-sankey": "0.12.3",
     "diff": "^8.0.4",
     "electron-store": "^8.2.0",
     "electron-updater": "6.8.9",
@@ -197,6 +198,7 @@
     "@tiptap/pm": "^2.27.2",
     "@tiptap/suggestion": "^2.27.2",
     "@tiptap/vue-3": "^2.27.2",
+    "@types/d3-sankey": "0.12.5",
     "@types/node": "^24.13.2",
     "@types/qrcode": "^1.5.6",
     "@unovis/ts": "1.6.4",
@@ -281,7 +283,7 @@
       "vue-demi"
     ]
   },
-  "productName": "SemaPath Replica",
+  "productName": "KlaraData",
   "pbiUpstream": {
     "repository": "https://github.com/ThinkInAIXYZ/deepchat",
     "tag": "v1.1.1",

@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto'
 import type { AnalysisService } from './service'
 import { SqlVault } from './sqlVault'
 import { AnalysisError } from './errors'
-import { executeSql, readSqlRows, withSql } from './sqlDriver'
-import { sqlIdentifier } from './sqlGuard'
+import { executeSql, previewSqlTable, readSqlSchema, testSqlConnection } from './sqlDriver'
 import type { SqlConnectionInput, SqlQueryInput } from '@shared/analysisData'
 import { sqlSnapshot } from './sqlSnapshot'
 import type { RawDataSession } from './retrieval/types'
@@ -96,58 +95,19 @@ export class SqlService {
       input.id && input.password == null
         ? { ...input, password: this.vault.get(taskId, input.id).password }
         : input
-    return this.run(taskId, requestId, owner, async (job) =>
-      withSql(config, job.controller.signal, async (connection) => {
-        const result = await readSqlRows(connection, 'SELECT VERSION()', job.controller.signal, 1)
-        return result.rows[0][0] ?? ''
-      })
+    return this.run(taskId, requestId, owner, (job) =>
+      testSqlConnection(config, job.controller.signal)
     )
   }
   schema(taskId: string, requestId: string, id: string, owner: number) {
     const config = this.vault.get(taskId, id)
-    return this.run(taskId, requestId, owner, async (job) =>
-      this.readSchema(config, job.controller.signal)
-    )
-  }
-  private readSchema(config: SqlConnectionInput, signal: AbortSignal) {
-    return withSql(config, signal, async (connection) => {
-      const result = await readSqlRows(
-        connection,
-        'SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ' +
-          "'" +
-          config.database.replaceAll("'", "''") +
-          "'" +
-          ' ORDER BY TABLE_NAME,ORDINAL_POSITION',
-        signal
-      )
-      const tables = new Map<
-        string,
-        { name: string; columns: { name: string; type: string; nullable: boolean }[] }
-      >()
-      for (const row of result.rows) {
-        const [name, column, type, nullable] = row
-        if (!name || !column || !type) continue
-        const table = tables.get(name) ?? { name, columns: [] }
-        table.columns.push({ name: column, type, nullable: nullable === 'YES' })
-        tables.set(name, table)
-      }
-      return [...tables.values()]
-    })
+    return this.run(taskId, requestId, owner, (job) => readSqlSchema(config, job.controller.signal))
   }
   preview(taskId: string, requestId: string, id: string, table: string, owner: number) {
     const config = this.vault.get(taskId, id)
-    return this.run(taskId, requestId, owner, async (job) => {
+    return this.run(taskId, requestId, owner, (job) => {
       job.progress.stage = 'querying'
-      const result = await executeSql(
-        config,
-        'SELECT * FROM ' +
-          sqlIdentifier(config.database) +
-          '.' +
-          sqlIdentifier(table) +
-          ' LIMIT 50',
-        job.controller.signal
-      )
-      return { columns: result.fields.map((f) => f.name), rows: result.rows }
+      return previewSqlTable(config, table, job.controller.signal)
     })
   }
   query(taskId: string, input: SqlQueryInput, owner: number) {
@@ -169,7 +129,7 @@ export class SqlService {
     owner: number,
     signal: AbortSignal,
     action: (
-      sessions: Map<string, RawDataSession<Awaited<ReturnType<SqlService['readSchema']>>>>
+      sessions: Map<string, RawDataSession<Awaited<ReturnType<typeof readSqlSchema>>>>
     ) => Promise<T>
   ) {
     const configs = ids.map((id) => ({ id, config: this.vault.get(taskId, id) })),
@@ -182,7 +142,7 @@ export class SqlService {
       async (job) => {
         const sessions = new Map<
           string,
-          RawDataSession<Awaited<ReturnType<SqlService['readSchema']>>>
+          RawDataSession<Awaited<ReturnType<typeof readSqlSchema>>>
         >()
         for (const { id, config } of configs) {
           const original = fingerprint(config)
@@ -195,7 +155,7 @@ export class SqlService {
             signal: job.controller.signal,
             schema: async () => {
               validate()
-              const result = await this.readSchema(config, job.controller.signal)
+              const result = await readSqlSchema(config, job.controller.signal)
               validate()
               return result
             },

@@ -1,11 +1,10 @@
 <template>
   <div
     data-testid="chat-input-box"
-    :class="['w-full overflow-hidden rounded-xl border bg-card/30 shadow-sm', props.maxWidthClass]"
-    style="
-      backdrop-filter: blur(var(--dc-blur-panel));
-      -webkit-backdrop-filter: blur(var(--dc-blur-panel));
-    "
+    :class="[
+      'w-full overflow-hidden rounded-2xl border border-border/90 bg-card/60 shadow-xs transition-colors focus-within:border-foreground/25',
+      props.maxWidthClass
+    ]"
     @dragover="onDragOver"
     @drop="onDrop"
   >

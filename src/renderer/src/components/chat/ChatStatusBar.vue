@@ -1,6 +1,11 @@
 <template>
   <div data-testid="chat-status-bar" :class="['w-full', props.maxWidthClass]">
-    <div class="flex w-full flex-wrap items-center justify-between gap-y-1 px-1 py-2">
+    <div
+      :class="[
+        'flex w-full flex-wrap items-center justify-between gap-y-1',
+        props.compact ? 'px-0 py-0' : 'px-1 py-2'
+      ]"
+    >
       <div class="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         <template v-if="isAcpAgent">
           <div
@@ -1219,10 +1224,12 @@ const props = withDefaults(
   defineProps<{
     acpDraftSessionId?: string | null
     maxWidthClass?: string
+    compact?: boolean
   }>(),
   {
     acpDraftSessionId: null,
-    maxWidthClass: 'max-w-2xl'
+    maxWidthClass: 'max-w-2xl',
+    compact: false
   }
 )
 

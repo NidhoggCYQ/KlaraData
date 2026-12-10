@@ -30,6 +30,23 @@ type ResolvedImageData = {
 
 const IMAGE_SAVE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif', 'ico']
 const INVALID_FILE_NAME_CHARS = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
+const STRUCTURED_ATTACHMENT_ERROR_PATTERN =
+  /^\[(FILE_EMPTY|FILE_TOO_LARGE|FILE_UNSUPPORTED|FILE_CORRUPTED|FILE_UNREADABLE)\]/
+
+function formatFileSizeMb(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))}MB`
+}
+
+async function hasPdfMagicHeader(filePath: string): Promise<boolean> {
+  const handle = await fs.open(filePath, 'r')
+  try {
+    const buffer = Buffer.alloc(1024)
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    return buffer.subarray(0, bytesRead).includes('%PDF-')
+  } finally {
+    await handle.close()
+  }
+}
 
 function normalizeImageMimeType(mimeType?: string): string | null {
   const normalized = mimeType?.split(';')[0]?.trim().toLowerCase()
@@ -222,7 +239,39 @@ export class FileService implements FileServicePort {
   ): Promise<MessageFile> {
     const fullPath = path.join(absPath)
     try {
+      let stats
+      try {
+        stats = await fs.stat(fullPath)
+      } catch {
+        throw new Error(
+          `[FILE_UNREADABLE] File is missing or unreadable: ${path.basename(fullPath)}`
+        )
+      }
+      if (!stats.isFile()) {
+        throw new Error(
+          `[FILE_UNREADABLE] Attachment path is not a regular file: ${path.basename(fullPath)}`
+        )
+      }
+      if (stats.size === 0) {
+        throw new Error(`[FILE_EMPTY] File is empty: ${path.basename(fullPath)}`)
+      }
+      if (stats.size > this.maxFileSize) {
+        throw new Error(
+          `[FILE_TOO_LARGE] File exceeds the ${formatFileSizeMb(this.maxFileSize)} attachment limit: ${path.basename(fullPath)}`
+        )
+      }
+
       const adapter = await this.createFileAdapter(fullPath, typeInfo)
+      if (adapter instanceof UnsupportFileAdapter) {
+        throw new Error(
+          `[FILE_UNSUPPORTED] Unsupported attachment type for ${path.basename(fullPath)}`
+        )
+      }
+      if (adapter instanceof PdfFileAdapter && !(await hasPdfMagicHeader(fullPath))) {
+        throw new Error(
+          `[FILE_CORRUPTED] Invalid or corrupted PDF file: ${path.basename(fullPath)}`
+        )
+      }
       logger.info('adapter', adapter)
       if (adapter) {
         await adapter.processFile()
@@ -271,6 +320,9 @@ export class FileService implements FileServicePort {
     } catch (error) {
       // Clean up temp file in case of error
       console.error(error)
+      if (error instanceof Error && STRUCTURED_ATTACHMENT_ERROR_PATTERN.test(error.message)) {
+        throw error
+      }
       throw new Error(`Can not read file: ${fullPath}`)
     }
   }
@@ -332,6 +384,14 @@ export class FileService implements FileServicePort {
 
     // Convert base64 to binary data
     const binaryData = Buffer.from(base64Data, 'base64')
+    if (binaryData.length === 0) {
+      throw new Error(`[FILE_EMPTY] Image file is empty: ${file.name}`)
+    }
+    if (binaryData.length > this.maxFileSize) {
+      throw new Error(
+        `[FILE_TOO_LARGE] Image exceeds the ${formatFileSizeMb(this.maxFileSize)} attachment limit: ${file.name}`
+      )
+    }
 
     // Get file extension
     const mimeMatch = file.content.match(/^data:image\/([a-zA-Z0-9]+);base64,/)

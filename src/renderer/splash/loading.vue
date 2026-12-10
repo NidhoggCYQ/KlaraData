@@ -4,18 +4,28 @@
     :class="{ 'splash-shell--manual-unlock': mode === 'unlock' || mode === 'recovery' }"
   >
     <div v-if="mode === 'unlock'" class="unlock-stage unlock-stage--manual">
-      <div class="aurora-background" aria-hidden="true">
-        <span class="aurora-ribbon aurora-ribbon--top"></span>
-        <span class="aurora-ribbon aurora-ribbon--bottom"></span>
-        <span class="aurora-pool aurora-pool--blue"></span>
-        <span class="aurora-pool aurora-pool--violet"></span>
-      </div>
+      <div class="surface-glow" aria-hidden="true"></div>
       <form class="unlock-panel unlock-panel--manual" @submit.prevent="submitUnlock">
-        <div class="unlock-brand" aria-hidden="true">
-          <div class="unlock-logo unlock-logo--dark" v-html="darkLogo" />
-          <div class="unlock-logo unlock-logo--light" v-html="lightLogo" />
+        <div class="brand-badge brand-badge--sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" class="brand-svg">
+            <path
+              d="M7.3 6.3V17.7"
+              stroke="currentColor"
+              stroke-width="2.15"
+              stroke-linecap="round"
+            />
+            <path
+              d="M15.8 6.9L10.6 12L16.2 17.7"
+              stroke="currentColor"
+              stroke-opacity="0.92"
+              stroke-width="2.05"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="16.4" cy="6.3" r="1.75" fill="#38BDF8" />
+          </svg>
         </div>
-        <div class="unlock-title">DeepChat</div>
+        <div class="unlock-title">KlaraData</div>
         <div class="unlock-subtitle">Local database is encrypted</div>
         <label class="unlock-label" for="database-password">SQLite password</label>
         <input
@@ -53,18 +63,28 @@
     </div>
 
     <div v-else-if="mode === 'recovery'" class="unlock-stage unlock-stage--manual">
-      <div class="aurora-background" aria-hidden="true">
-        <span class="aurora-ribbon aurora-ribbon--top"></span>
-        <span class="aurora-ribbon aurora-ribbon--bottom"></span>
-        <span class="aurora-pool aurora-pool--blue"></span>
-        <span class="aurora-pool aurora-pool--violet"></span>
-      </div>
+      <div class="surface-glow" aria-hidden="true"></div>
       <form class="unlock-panel unlock-panel--manual" @submit.prevent="submitRecoveryPassword">
-        <div class="unlock-brand" aria-hidden="true">
-          <div class="unlock-logo unlock-logo--dark" v-html="darkLogo" />
-          <div class="unlock-logo unlock-logo--light" v-html="lightLogo" />
+        <div class="brand-badge brand-badge--sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" class="brand-svg">
+            <path
+              d="M7.3 6.3V17.7"
+              stroke="currentColor"
+              stroke-width="2.15"
+              stroke-linecap="round"
+            />
+            <path
+              d="M15.8 6.9L10.6 12L16.2 17.7"
+              stroke="currentColor"
+              stroke-opacity="0.92"
+              stroke-width="2.05"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="16.4" cy="6.3" r="1.75" fill="#38BDF8" />
+          </svg>
         </div>
-        <div class="unlock-title">DeepChat</div>
+        <div class="unlock-title">KlaraData</div>
         <div class="unlock-subtitle">{{ recoverySubtitle }}</div>
         <template v-if="recoveryNeedsPassword">
           <label class="unlock-label" for="database-recovery-password">SQLite password</label>
@@ -111,51 +131,56 @@
       </form>
     </div>
 
-    <div v-else-if="mode === 'system-unlock'" class="unlock-stage unlock-stage--orb">
-      <div class="aurora-background" aria-hidden="true">
-        <span class="aurora-ribbon aurora-ribbon--top"></span>
-        <span class="aurora-ribbon aurora-ribbon--bottom"></span>
-        <span class="aurora-pool aurora-pool--blue"></span>
-        <span class="aurora-pool aurora-pool--violet"></span>
-      </div>
-      <div class="unlock-panel unlock-panel--system">
-        <div class="unlock-brand" aria-hidden="true">
-          <div class="unlock-logo unlock-logo--dark" v-html="darkLogo" />
-          <div class="unlock-logo unlock-logo--light" v-html="lightLogo" />
+    <div v-else-if="mode === 'system-unlock'" class="unlock-stage">
+      <div class="loader-card loader-card--unlock">
+        <div class="card-ambient" aria-hidden="true"></div>
+        <div class="brand-stage" aria-hidden="true">
+          <span class="brand-halo"></span>
+          <div class="brand-badge">
+            <svg viewBox="0 0 24 24" fill="none" class="brand-svg">
+              <path class="sp-stem" d="M7.3 6.3V17.7" />
+              <path class="sp-track" d="M16.2 17.7L10.6 12L15.8 6.9" />
+              <path class="sp-flow" d="M16.2 17.7L10.6 12L15.8 6.9" />
+              <circle class="sp-node sp-node--focus" cx="16.4" cy="6.3" r="1.8" />
+            </svg>
+          </div>
         </div>
-        <div class="unlock-title">DeepChat</div>
-        <div class="unlock-subtitle">Unlocking local database</div>
-        <p class="unlock-hint">
-          DeepChat is reading the saved password from the system credential store.
+        <h1 class="brand-wordmark">KlaraData</h1>
+        <p class="loader-status">Unlocking local database</p>
+        <p class="unlock-hint unlock-hint--center">
+          Reading the saved password from the system credential store.
         </p>
       </div>
     </div>
 
-    <div
-      v-else
-      class="loader-stage loader-stage--orb"
-      :class="{ 'loader-stage--animating': animationStarted }"
-      aria-label="DeepChat is starting"
-    >
-      <div class="aurora-background" aria-hidden="true">
-        <span class="aurora-ribbon aurora-ribbon--top"></span>
-        <span class="aurora-ribbon aurora-ribbon--bottom"></span>
-        <span class="aurora-pool aurora-pool--blue"></span>
-        <span class="aurora-pool aurora-pool--violet"></span>
-        <span class="aurora-pool aurora-pool--cyan"></span>
-      </div>
+    <section v-else class="loader-stage" data-testid="replica-splash">
+      <div class="loader-card">
+        <div class="card-ambient" aria-hidden="true"></div>
+        <div class="card-grid" aria-hidden="true"></div>
 
-      <div class="logo-loader" aria-hidden="true">
-        <span class="logo-bloom"></span>
-        <span class="logo-bloom logo-bloom--inner"></span>
-        <span class="core-flare"></span>
-        <span class="speed-line speed-line--one"></span>
-        <span class="speed-line speed-line--two"></span>
-        <!-- Trusted local SVG sources are inlined so each original path can move independently. -->
-        <div class="logo-mark logo-mark--dark" v-html="darkLogo" />
-        <div class="logo-mark logo-mark--light" v-html="lightLogo" />
+        <div class="brand-stage" aria-hidden="true">
+          <span class="brand-halo"></span>
+          <span class="brand-ring"></span>
+          <div class="brand-badge">
+            <svg viewBox="0 0 24 24" fill="none" class="brand-svg">
+              <path class="sp-stem" d="M7.3 6.3V17.7" />
+              <path class="sp-track" d="M16.2 17.7L10.6 12L15.8 6.9" />
+              <path class="sp-flow" d="M16.2 17.7L10.6 12L15.8 6.9" />
+              <circle class="sp-node sp-node--focus" cx="16.4" cy="6.3" r="1.8" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="brand-copy">
+          <h1 class="brand-wordmark">KlaraData</h1>
+          <p class="loader-status" role="status">{{ t('common.loading') }}</p>
+        </div>
+
+        <div class="beam-track" aria-hidden="true">
+          <span class="beam-pulse"></span>
+        </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
@@ -167,8 +192,6 @@ import {
   type DatabaseUnlockProgressPayload,
   type DatabaseUnlockRequestPayload
 } from '@shared/contracts/databaseSecurity'
-import darkLogo from '@/assets/splash/logo-v3-dark.svg?raw'
-import lightLogo from '@/assets/splash/logo-v3-light.svg?raw'
 import type { SplashDebugMode } from '@shared/contracts/splash'
 
 const { t } = useI18n()
@@ -186,7 +209,6 @@ const safeStorageAvailable = ref(false)
 const unlockSubmitting = ref(false)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const recoveryPasswordInput = ref<HTMLInputElement | null>(null)
-const animationStarted = ref(true)
 const isDebugPreview = ref(false)
 
 const unlockMessage = computed(() => {
@@ -387,6 +409,23 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .splash-shell {
+  --sp-card-bg-top: #141416;
+  --sp-card-bg-mid: #0b0b0d;
+  --sp-card-bg-bot: #070708;
+  --sp-card-border: rgb(255 255 255 / 11%);
+  --sp-card-highlight: rgb(255 255 255 / 12%);
+  --sp-badge-bg-top: #202024;
+  --sp-badge-bg-bot: #121215;
+  --sp-badge-border: rgb(255 255 255 / 14%);
+  --sp-fg: #f5f5f7;
+  --sp-muted: rgb(255 255 255 / 50%);
+  --sp-track: rgb(255 255 255 / 16%);
+  --sp-grid: rgb(255 255 255 / 3.5%);
+  --sp-ambient: rgb(255 255 255 / 8%);
+  --sp-beam-track: rgb(255 255 255 / 9%);
+  --sp-beam-core: #ffffff;
+  --sp-shadow: 0 20px 54px rgb(0 0 0 / 62%);
+
   position: relative;
   width: 100%;
   height: 100vh;
@@ -395,10 +434,10 @@ onBeforeUnmount(() => {
   user-select: none;
   font-family:
     'Geist',
+    'Segoe UI',
+    'Noto Sans SC',
     -apple-system,
     BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
     sans-serif;
 }
 
@@ -409,435 +448,280 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.loader-stage--orb .aurora-background,
-.unlock-stage--orb .aurora-background {
-  top: 50%;
-  left: 50%;
-  width: 340px;
-  height: 340px;
-  border: 1px solid rgb(148 163 184 / 26%);
-  border-radius: 50%;
-  box-shadow: inset 0 1px rgb(255 255 255 / 10%);
-  transform: translate(-50%, -50%);
+  padding: 16px;
 }
 
 .loader-stage {
   pointer-events: none;
 }
 
-.aurora-background {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  background:
-    radial-gradient(ellipse 74% 54% at 50% 48%, rgb(25 99 190 / 28%), transparent 68%),
-    rgb(8 13 26 / 92%);
-}
-
-.aurora-ribbon,
-.aurora-pool {
-  position: absolute;
-  display: block;
-  pointer-events: none;
-  will-change: transform;
-}
-
-.aurora-ribbon {
-  width: 135vmax;
-  height: 47vmax;
-  border-radius: 48% 52% 45% 55%;
-  filter: blur(72px);
-}
-
-.aurora-ribbon--top {
-  top: -28vmax;
-  left: -26vmax;
-  animation: aurora-sweep-one 26s ease-in-out infinite alternate;
-  background: linear-gradient(
-    100deg,
-    transparent 9%,
-    rgb(41 116 255 / 58%) 35%,
-    rgb(33 195 255 / 46%) 62%,
-    transparent 89%
-  );
-}
-
-.aurora-ribbon--bottom {
-  right: -38vmax;
-  bottom: -27vmax;
-  animation: aurora-sweep-two 32s ease-in-out infinite alternate;
-  background: linear-gradient(
-    95deg,
-    transparent 6%,
-    rgb(99 54 235 / 42%) 34%,
-    rgb(46 102 255 / 40%) 64%,
-    transparent 92%
-  );
-}
-
-.aurora-pool {
-  top: 50%;
-  left: 50%;
-  width: min(70vmax, 820px);
-  aspect-ratio: 1.36;
-  border-radius: 50%;
-  filter: blur(76px);
-  mix-blend-mode: screen;
-}
-
-.aurora-pool--blue {
-  animation: aurora-pool-one 14s ease-in-out infinite alternate;
-  background: radial-gradient(ellipse, rgb(22 142 255 / 45%), transparent 67%);
-}
-
-.aurora-pool--violet {
-  animation: aurora-pool-two 18s ease-in-out infinite alternate;
-  background: radial-gradient(ellipse, rgb(102 52 238 / 35%), transparent 67%);
-}
-
-.aurora-pool--cyan {
-  animation: aurora-pool-three 22s ease-in-out infinite alternate;
-  background: radial-gradient(ellipse, rgb(61 213 255 / 28%), transparent 66%);
-}
-
-.logo-loader {
+.loader-card {
   position: relative;
-  isolation: isolate;
-  width: 176px;
-  height: 176px;
-}
-
-.logo-bloom,
-.core-flare {
-  position: absolute;
-  z-index: -1;
-  display: block;
-  pointer-events: none;
-  opacity: 0;
-  will-change: opacity, transform;
-}
-
-.logo-bloom {
-  top: 42px;
-  left: 22px;
-  width: 156px;
-  height: 92px;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse,
-    rgb(37 181 255 / 58%),
-    rgb(45 113 255 / 18%) 42%,
-    transparent 72%
-  );
-  transform: scale(0.42);
-}
-
-.logo-bloom--inner {
-  top: 67px;
-  left: 30px;
-  width: 116px;
-  height: 38px;
-  background: radial-gradient(
-    ellipse,
-    rgb(162 235 255 / 92%),
-    rgb(36 140 255 / 18%) 48%,
-    transparent 76%
-  );
-  transform: scaleX(0.12) scaleY(0.6);
-}
-
-.core-flare {
-  top: 64px;
-  left: 42px;
-  width: 3px;
-  height: 3px;
-  border-radius: 999px;
-  background: #dff8ff;
-  box-shadow:
-    0 0 10px 3px rgb(103 221 255 / 90%),
-    0 0 30px 9px rgb(25 126 255 / 46%);
-  opacity: 0;
-  transform: scale(0.3);
-}
-
-.speed-line {
-  position: absolute;
-  z-index: 2;
-  left: -14px;
-  width: 128px;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgb(88 181 255 / 78%) 42%,
-    rgb(218 245 255 / 88%) 58%,
-    transparent
-  );
-  opacity: 0;
-  transform: translateX(-34px) scaleX(0.36);
-  transform-origin: left;
-  will-change: transform, opacity;
-}
-
-.speed-line--one {
-  top: 76px;
-}
-
-.speed-line--two {
-  top: 108px;
-  width: 106px;
-  opacity: 0.65;
-}
-
-.logo-mark {
-  position: absolute;
-  top: 16px;
-  left: 0;
-  width: 176px;
-  height: 144px;
-  display: none;
-  opacity: 0;
-  transform: translateX(36px) scale(0.78);
-  will-change: opacity, transform;
-}
-
-.logo-mark :deep(svg) {
-  display: block;
+  display: flex;
   width: 100%;
   height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  overflow: hidden;
+  border: 1px solid var(--sp-card-border);
+  border-radius: 20px;
+  background: linear-gradient(
+    165deg,
+    var(--sp-card-bg-top) 0%,
+    var(--sp-card-bg-mid) 56%,
+    var(--sp-card-bg-bot) 100%
+  );
+  box-shadow:
+    var(--sp-shadow),
+    inset 0 1px 0 var(--sp-card-highlight);
+  animation: sp-card-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.card-ambient {
+  position: absolute;
+  top: -42%;
+  left: 50%;
+  width: 280px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--sp-ambient) 0%, transparent 72%);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: sp-ambient-breathe 3.6s ease-in-out infinite;
+}
+
+.card-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--sp-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sp-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 10%, transparent 82%);
+  pointer-events: none;
+}
+
+.brand-stage {
+  position: relative;
+  display: grid;
+  width: 74px;
+  height: 74px;
+  place-items: center;
+}
+
+.brand-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 22px;
+  background: radial-gradient(
+    circle at 65% 32%,
+    rgb(56 189 248 / 24%) 0%,
+    rgb(255 255 255 / 12%) 42%,
+    transparent 70%
+  );
+  filter: blur(8px);
+  animation: sp-halo-pulse 2.4s ease-in-out infinite;
+}
+
+.brand-ring {
+  position: absolute;
+  inset: 1px;
+  border-radius: 17px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  animation: sp-ring-expand 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.brand-badge {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 1px solid var(--sp-badge-border);
+  border-radius: 15px;
+  background: linear-gradient(155deg, var(--sp-badge-bg-top), var(--sp-badge-bg-bot));
+  box-shadow:
+    0 10px 24px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 15%);
+  color: var(--sp-fg);
+}
+
+.brand-badge--sm {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  margin-bottom: 4px;
+}
+
+.brand-svg {
+  width: 32px;
+  height: 32px;
   overflow: visible;
 }
 
-.logo-mark :deep(path) {
+.brand-badge--sm .brand-svg {
+  width: 24px;
+  height: 24px;
+}
+
+.sp-stem {
+  stroke: var(--sp-fg);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.sp-track {
+  stroke: var(--sp-track);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sp-flow {
+  stroke: var(--sp-fg);
+  stroke-width: 2.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 10 20;
+  stroke-dashoffset: 30;
+  filter: drop-shadow(0 0 4px rgb(56 189 248 / 45%));
+  animation: sp-path-flow 1.65s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.sp-node {
+  fill: #38bdf8;
   transform-box: fill-box;
   transform-origin: center;
-  will-change: opacity, transform;
 }
 
-.logo-mark--dark {
+.sp-node--focus {
+  filter: drop-shadow(0 0 6px rgb(56 189 248 / 72%));
+  animation: sp-node-pulse 1.65s ease-in-out infinite;
+}
+
+.brand-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.brand-wordmark {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--sp-fg);
+  background: linear-gradient(
+    105deg,
+    rgb(255 255 255 / 86%) 0%,
+    #ffffff 45%,
+    rgb(255 255 255 / 66%) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: sp-shimmer 2.8s ease-in-out infinite;
+}
+
+.loader-status {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--sp-muted);
+}
+
+.beam-track {
+  position: relative;
+  z-index: 1;
+  width: 128px;
+  height: 2px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sp-beam-track);
+}
+
+.beam-pulse {
   display: block;
+  width: 46%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 88%) 50%, transparent 100%);
+  animation: sp-beam-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-@media (prefers-color-scheme: light) {
-  .aurora-background {
-    background:
-      radial-gradient(ellipse 74% 54% at 50% 48%, rgb(147 210 255 / 48%), transparent 68%), #eef7ff;
-  }
-
-  .aurora-ribbon--top {
-    opacity: 0.52;
-  }
-
-  .aurora-ribbon--bottom {
-    opacity: 0.3;
-  }
-
-  .logo-mark--dark {
-    display: none;
-  }
-
-  .logo-mark--light {
-    display: block;
-  }
-}
-
-.loader-stage--animating .logo-bloom {
-  animation: bloom-deploy 720ms cubic-bezier(0.16, 0.84, 0.32, 1) 350ms both;
-}
-
-.loader-stage--animating .logo-bloom--inner {
-  animation: inner-bloom-flash 530ms cubic-bezier(0.2, 0.82, 0.24, 1) 690ms both;
-}
-
-.loader-stage--animating .core-flare {
-  animation: core-flare 470ms cubic-bezier(0.16, 0.84, 0.32, 1) 730ms both;
-}
-
-.loader-stage--animating .speed-line--one {
-  animation: speed-scan 1.35s linear 1.2s infinite;
-}
-
-.loader-stage--animating .speed-line--two {
-  animation: speed-scan 1.35s linear 610ms infinite;
-}
-
-.loader-stage--animating .logo-mark {
-  animation: mech-frame-arrive 920ms cubic-bezier(0.16, 0.84, 0.32, 1) 80ms forwards;
-}
-
-/* The source fish path is clipped into native body and tail components for assembly. */
-.logo-mark :deep(.logo-tail) {
-  transform-box: view-box;
-  transform-origin: 688px 515px;
-}
-
-.loader-stage--animating .logo-mark :deep(.logo-wake) {
-  animation: mech-wake-deploy 1.05s cubic-bezier(0.16, 0.84, 0.32, 1) 170ms both;
-}
-
-.loader-stage--animating .logo-mark :deep(.logo-body) {
-  animation: mech-body-lock 900ms cubic-bezier(0.16, 0.84, 0.32, 1) 170ms both;
-}
-
-.loader-stage--animating .logo-mark :deep(.logo-tail) {
-  animation:
-    mech-tail-fold 760ms cubic-bezier(0.16, 0.84, 0.32, 1) 340ms both,
-    native-tail-idle 1.8s ease-in-out 1.22s infinite;
-}
-
-.loader-stage--animating .logo-mark :deep(.logo-eye) {
-  animation:
-    core-ignite 480ms cubic-bezier(0.16, 0.84, 0.32, 1) 790ms both,
-    eye-blink 2.1s ease-in-out 1.72s infinite;
-}
-
-.unlock-stage {
-  padding: 28px;
+/* Unlock & Recovery dialogs aligned to SemaPath dark monochrome aesthetic */
+.surface-glow {
+  position: absolute;
+  inset: 16px;
+  border: 1px solid var(--sp-card-border);
+  border-radius: 20px;
+  background: linear-gradient(
+    165deg,
+    var(--sp-card-bg-top) 0%,
+    var(--sp-card-bg-mid) 56%,
+    var(--sp-card-bg-bot) 100%
+  );
+  box-shadow:
+    var(--sp-shadow),
+    inset 0 1px 0 var(--sp-card-highlight);
 }
 
 .unlock-panel {
   position: relative;
   z-index: 1;
   display: flex;
-  width: min(340px, 100%);
+  width: min(352px, 100%);
   flex-direction: column;
-  gap: 11px;
-  border: 1px solid rgb(148 163 184 / 28%);
-  border-radius: 20px;
-  background: linear-gradient(145deg, rgb(10 30 71 / 84%), rgb(3 12 33 / 82%));
-  box-shadow:
-    0 18px 48px rgb(2 8 23 / 34%),
-    inset 0 1px rgb(255 255 255 / 8%);
+  gap: 10px;
   padding: 22px 24px 24px;
-  backdrop-filter: blur(22px);
-}
-
-.unlock-panel--system,
-.unlock-panel--manual {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.unlock-panel--system {
-  align-items: center;
-  text-align: center;
-}
-
-.unlock-brand {
-  position: relative;
-  width: 52px;
-  height: 44px;
-  margin-bottom: 1px;
-}
-
-.unlock-logo {
-  position: absolute;
-  inset: 0;
-  display: none;
-  animation: unlock-logo-float 2.6s ease-in-out infinite;
-}
-
-.unlock-logo :deep(svg) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-/* Both logo variants retain their native third path as the white eye. */
-.unlock-logo :deep(path:nth-of-type(3)) {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: eye-blink 2.1s ease-in-out 500ms infinite;
-}
-
-.unlock-logo--dark {
-  display: block;
-}
-
-@media (prefers-color-scheme: light) {
-  .unlock-panel {
-    border-color: rgb(45 116 181 / 20%);
-    background: rgb(255 255 255 / 72%);
-    box-shadow:
-      0 18px 48px rgb(67 125 178 / 18%),
-      inset 0 1px rgb(255 255 255 / 74%);
-  }
-
-  .unlock-title {
-    color: #102a55;
-  }
-
-  .unlock-subtitle,
-  .unlock-label {
-    color: rgb(24 70 121 / 78%);
-  }
-
-  .unlock-input {
-    border-color: rgb(38 115 188 / 22%);
-    background: rgb(255 255 255 / 66%);
-    color: #102a55;
-  }
-
-  .unlock-hint {
-    color: rgb(24 70 121 / 68%);
-  }
-
-  .unlock-button {
-    border-color: rgb(38 115 188 / 22%);
-    background: rgb(255 255 255 / 62%);
-    color: #12335f;
-  }
-
-  .unlock-logo--dark {
-    display: none;
-  }
-
-  .unlock-logo--light {
-    display: block;
-  }
 }
 
 .unlock-title {
-  color: white;
-  font-size: 22px;
+  color: var(--sp-fg);
+  font-size: 19px;
   font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .unlock-subtitle {
-  color: rgb(226 232 240 / 82%);
+  color: rgb(255 255 255 / 68%);
   font-size: 13px;
 }
 
 .unlock-label {
-  margin-top: 8px;
-  color: rgb(226 232 240 / 82%);
+  margin-top: 6px;
+  color: rgb(255 255 255 / 72%);
   font-size: 12px;
 }
 
 .unlock-input {
   height: 36px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 9px;
   outline: none;
-  background: rgb(255 255 255 / 8%);
-  color: white;
-  padding: 0 10px;
+  background: rgb(255 255 255 / 5%);
+  color: var(--sp-fg);
+  padding: 0 11px;
+  font-size: 13px;
 }
 
 .unlock-input:focus {
-  border-color: rgb(96 165 250 / 84%);
-  box-shadow: 0 0 0 3px rgb(96 165 250 / 35%);
+  border-color: rgb(255 255 255 / 36%);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 10%);
 }
 
 .unlock-message {
-  color: #fca5a5;
+  color: #f87171;
   font-size: 12px;
 }
 
@@ -849,401 +733,234 @@ onBeforeUnmount(() => {
 
 .unlock-button {
   height: 34px;
-  border: 1px solid rgb(255 255 255 / 18%);
+  border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 8px;
-  background: rgb(255 255 255 / 8%);
-  color: white;
+  background: rgb(255 255 255 / 5%);
+  color: var(--sp-fg);
   padding: 0 14px;
   font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.unlock-button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 10%);
 }
 
 .unlock-button:disabled {
   cursor: default;
-  opacity: 0.58;
+  opacity: 0.45;
 }
 
 .unlock-button--primary {
-  border-color: #60a5fa;
-  background: #2563eb;
+  border-color: #f5f5f7;
+  background: #f5f5f7;
+  color: #0a0a0c;
+}
+
+.unlock-button--primary:hover:not(:disabled) {
+  background: #e4e4e7;
 }
 
 .unlock-hint {
   margin: 4px 0 0;
-  color: rgb(226 232 240 / 62%);
+  color: rgb(255 255 255 / 50%);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
-@keyframes unlock-logo-float {
+.unlock-hint--center {
+  text-align: center;
+  max-width: 260px;
+}
+
+@media (prefers-color-scheme: light) {
+  .splash-shell {
+    --sp-card-bg-top: #ffffff;
+    --sp-card-bg-mid: #fafafa;
+    --sp-card-bg-bot: #f4f4f6;
+    --sp-card-border: rgb(0 0 0 / 10%);
+    --sp-card-highlight: rgb(255 255 255 / 90%);
+    --sp-badge-bg-top: #1a1a1d;
+    --sp-badge-bg-bot: #0c0c0e;
+    --sp-badge-border: rgb(0 0 0 / 14%);
+    --sp-fg: #111113;
+    --sp-muted: rgb(17 17 19 / 54%);
+    --sp-track: rgb(255 255 255 / 22%);
+    --sp-grid: rgb(0 0 0 / 3.5%);
+    --sp-ambient: rgb(0 0 0 / 4.5%);
+    --sp-beam-track: rgb(0 0 0 / 9%);
+    --sp-shadow: 0 18px 44px rgb(0 0 0 / 16%);
+  }
+
+  .brand-badge {
+    color: #ffffff;
+  }
+
+  .sp-stem,
+  .sp-flow {
+    stroke: #ffffff;
+    fill: none;
+  }
+
+  .sp-track {
+    stroke: rgb(255 255 255 / 26%);
+  }
+
+  .sp-node {
+    stroke: none;
+    fill: #38bdf8;
+  }
+
+  .brand-wordmark {
+    background: linear-gradient(
+      105deg,
+      rgb(17 17 19 / 90%) 0%,
+      #111113 45%,
+      rgb(17 17 19 / 64%) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  .beam-pulse {
+    background: linear-gradient(90deg, transparent 0%, rgb(17 17 19 / 78%) 50%, transparent 100%);
+  }
+
+  .unlock-subtitle,
+  .unlock-label {
+    color: rgb(17 17 19 / 70%);
+  }
+
+  .unlock-input {
+    border-color: rgb(0 0 0 / 14%);
+    background: #ffffff;
+    color: #111113;
+  }
+
+  .unlock-button {
+    border-color: rgb(0 0 0 / 14%);
+    background: #ffffff;
+    color: #111113;
+  }
+
+  .unlock-button--primary {
+    border-color: #111113;
+    background: #111113;
+    color: #ffffff;
+  }
+
+  .unlock-hint {
+    color: rgb(17 17 19 / 54%);
+  }
+}
+
+@keyframes sp-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sp-ambient-breathe {
   0%,
   100% {
-    transform: translateY(0) rotate(-1deg);
+    opacity: 0.65;
+    transform: translateX(-50%) scale(0.96);
   }
   50% {
-    transform: translateY(-3px) rotate(1deg);
-  }
-}
-
-@keyframes aurora-sweep-one {
-  0% {
-    transform: translate3d(-9vmax, -3vmax, 0) rotate(-8deg) scale(0.96);
-  }
-  55% {
-    transform: translate3d(12vmax, 9vmax, 0) rotate(3deg) scale(1.08);
-  }
-  100% {
-    transform: translate3d(25vmax, -2vmax, 0) rotate(10deg) scale(0.98);
-  }
-}
-
-@keyframes aurora-sweep-two {
-  0% {
-    transform: translate3d(6vmax, 5vmax, 0) rotate(17deg) scale(0.92);
-  }
-  48% {
-    transform: translate3d(-13vmax, -9vmax, 0) rotate(8deg) scale(1.1);
-  }
-  100% {
-    transform: translate3d(-26vmax, 3vmax, 0) rotate(-1deg) scale(0.98);
-  }
-}
-
-@keyframes aurora-pool-one {
-  from {
-    transform: translate3d(-62%, -61%, 0) scale(0.85);
-  }
-  to {
-    transform: translate3d(-35%, -44%, 0) scale(1.18);
-  }
-}
-
-@keyframes aurora-pool-two {
-  from {
-    transform: translate3d(-30%, -32%, 0) scale(0.8);
-  }
-  to {
-    transform: translate3d(-69%, -55%, 0) scale(1.2);
-  }
-}
-
-@keyframes aurora-pool-three {
-  from {
-    transform: translate3d(-74%, -48%, 0) scale(0.7);
-  }
-  to {
-    transform: translate3d(-42%, -62%, 0) scale(1.15);
-  }
-}
-
-@keyframes bloom-deploy {
-  0% {
-    opacity: 0;
-    transform: scale(0.42);
-  }
-  56% {
-    opacity: 0.82;
-    transform: scale(1.13);
-  }
-  100% {
-    opacity: 0.36;
-    transform: scale(1);
-  }
-}
-
-@keyframes inner-bloom-flash {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.12) scaleY(0.6);
-  }
-  48% {
     opacity: 1;
-    transform: scaleX(1.28) scaleY(1.18);
-  }
-  100% {
-    opacity: 0;
-    transform: scaleX(1.58) scaleY(0.82);
+    transform: translateX(-50%) scale(1.06);
   }
 }
 
-@keyframes core-flare {
-  0% {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-  42% {
-    opacity: 1;
-    transform: scale(1.8);
-  }
+@keyframes sp-halo-pulse {
+  0%,
   100% {
-    opacity: 0;
-    transform: scale(0.68);
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
   }
 }
 
-@keyframes speed-scan {
+@keyframes sp-ring-expand {
   0% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  70% {
     opacity: 0;
-    transform: translateX(-34px) scaleX(0.36);
-  }
-  18% {
-    opacity: 0.9;
-  }
-  78% {
-    opacity: 0.62;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(74px) scaleX(1);
-  }
-}
-
-@keyframes mech-wake-deploy {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.12) scaleY(0.62);
-  }
-  58% {
-    opacity: 0.74;
-    transform: scaleX(1.12) scaleY(1.04);
-  }
-  100% {
-    opacity: 0.5;
-    transform: scale(1);
-  }
-}
-
-@keyframes mech-body-lock {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.52) scaleY(0.78) skewY(-5deg);
-  }
-  52% {
-    opacity: 1;
-    transform: scaleX(1.06) scaleY(0.98) skewY(1deg);
-  }
-  74% {
-    transform: scaleX(0.985) scaleY(1.015) skewY(0);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes core-ignite {
-  0% {
-    opacity: 0;
-    transform: scale(0.12);
-  }
-  62% {
-    opacity: 1;
     transform: scale(1.22);
   }
   100% {
-    opacity: 1;
-    transform: scale(1);
+    opacity: 0;
+    transform: scale(1.22);
   }
 }
 
-@keyframes mech-tail-fold {
+@keyframes sp-path-flow {
   0% {
-    opacity: 0;
-    transform: rotate(64deg) scaleX(0.28) scaleY(0.68);
-  }
-  52% {
-    opacity: 1;
-    transform: rotate(-10deg) scaleX(1.06) scaleY(0.97);
-  }
-  76% {
-    transform: rotate(3deg) scaleX(0.985) scaleY(1.015);
+    stroke-dashoffset: 30;
   }
   100% {
-    opacity: 1;
-    transform: rotate(0) scale(1);
+    stroke-dashoffset: 0;
   }
 }
 
-@keyframes native-tail-idle {
+@keyframes sp-node-pulse {
   0%,
   100% {
-    rotate: 1.1deg;
-  }
-  50% {
-    rotate: -1.3deg;
-  }
-}
-
-@keyframes mech-frame-arrive {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.68) scaleY(0.8) skewY(-4deg);
-  }
-  28% {
-    opacity: 1;
-    transform: scaleX(0.94) scaleY(0.92) skewY(1deg);
-  }
-  56% {
-    transform: scaleX(1.045) scaleY(1.02) skewY(-0.75deg);
-  }
-  75% {
-    transform: scaleX(0.99) scaleY(1.01) skewY(0.2deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes card-settle {
-  0% {
-    filter: brightness(0.5);
-    transform: scale(0.88);
-  }
-  65% {
-    filter: brightness(1.24);
-    transform: scale(1.025);
-  }
-  100% {
-    filter: brightness(1);
-    transform: scale(1);
-  }
-}
-
-@keyframes rim-breathe {
-  0%,
-  100% {
-    opacity: 0.12;
-  }
-  50% {
-    opacity: 0.34;
-  }
-}
-
-@keyframes wake-sweep {
-  0% {
-    opacity: 0;
-    transform: translateX(62px) scaleX(0.12) scaleY(0.7);
-  }
-  44% {
-    opacity: 0.78;
-    transform: translateX(10px) scaleX(1.16) scaleY(1.05);
-  }
-  100% {
-    opacity: 0.5;
-    transform: translateX(0) scaleX(1) scaleY(1);
-  }
-}
-
-@keyframes wake-idle {
-  0%,
-  100% {
-    opacity: 0.34;
-    transform: translateX(0) scaleY(0.98);
-  }
-  50% {
     opacity: 0.62;
-    transform: translateX(5px) scaleY(1.03);
+    transform: scale(0.92);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.16);
   }
 }
 
-@keyframes fish-swim {
-  0% {
-    opacity: 0;
-    transform: translateX(54px) translateY(5px) scaleX(0.58) scaleY(0.82) rotate(7deg);
-  }
-  58% {
-    opacity: 1;
-    transform: translateX(-7px) translateY(-2px) scaleX(1.08) scaleY(0.98) rotate(-2deg);
-  }
-  80% {
-    transform: translateX(2px) translateY(1px) scaleX(0.99) scaleY(1.02) rotate(0.6deg);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0) translateY(0) scale(1) rotate(0);
-  }
-}
-
-@keyframes fish-idle {
+@keyframes sp-shimmer {
   0%,
   100% {
-    transform: translateY(0);
+    background-position: 0% 50%;
   }
   50% {
-    transform: translateY(-1px);
+    background-position: 100% 50%;
   }
 }
 
-@keyframes eye-arrive {
-  0% {
-    opacity: 0;
-    transform: translateX(16px) scale(0.32);
-  }
-  62% {
-    opacity: 1;
-    transform: translateX(-2px) scale(1.16);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0) scale(1);
-  }
-}
-
-@keyframes eye-blink {
-  0%,
-  7%,
-  100% {
-    scale: 1 1;
-  }
-  2%,
-  5% {
-    scale: 1 0.08;
-  }
-}
-
-@keyframes speed-line {
+@keyframes sp-beam-slide {
   from {
-    opacity: 0;
-    transform: translateX(-34px) scaleX(0.4);
-  }
-  28% {
-    opacity: 0.96;
+    transform: translateX(-120%);
   }
   to {
-    opacity: 0;
-    transform: translateX(104px) scaleX(1);
-  }
-}
-
-@keyframes wake-pulse {
-  from {
-    opacity: 0.15;
-    transform: translateX(4px) scale(0.82, 0.72);
-  }
-  50% {
-    opacity: 0.78;
-  }
-  to {
-    opacity: 0;
-    transform: translateX(42px) scale(1.18, 1);
+    transform: translateX(260%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora-ribbon,
-  .aurora-pool,
-  .logo-bloom,
-  .core-flare,
-  .speed-line,
-  .logo-mark,
-  .logo-mark :deep(path),
-  .unlock-logo,
-  .unlock-logo :deep(path) {
+  .loader-card,
+  .card-ambient,
+  .brand-halo,
+  .brand-ring,
+  .sp-flow,
+  .sp-node,
+  .brand-wordmark,
+  .beam-pulse {
     animation: none;
   }
 
-  .speed-line {
-    display: none;
+  .sp-flow {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
   }
 }
 </style>

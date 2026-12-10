@@ -9,11 +9,18 @@ import {
   provide,
   defineAsyncComponent
 } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
+import { useSidebarStore } from '@/stores/ui/sidebar'
+import { useThemeStore } from '@/stores/theme'
 import TaskGettingStarted from '@/components/analysis/TaskGettingStarted.vue'
 import AnalysisQuoteToolbar from '@/components/analysis/AnalysisQuoteToolbar.vue'
 import { ANALYSIS_FOLLOWUP, type AnalysisInsertion } from '@/components/analysis/interactionContext'
-import type { AnalysisContext, TaskPanelState, QuoteOrigin } from '@shared/analysisInteraction'
+import {
+  TaskPanelStatePatchSchema,
+  type AnalysisContext,
+  type TaskPanelState,
+  type QuoteOrigin
+} from '@shared/analysisInteraction'
 import { createSessionClient } from '@api/SessionClient'
 import type { AnalysisWorkspaceEntry, AnalysisToolRecord } from '@shared/analysisWorkspace'
 const TaskConversation = defineAsyncComponent(
@@ -23,17 +30,21 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { Button } from '@shadcn/components/ui/button'
 import { Input } from '@shadcn/components/ui/input'
+import { DcConfirmDialog } from '@dc-ui/components/confirm-dialog'
 import { createAnalysisClient } from '@api/AnalysisClient'
 import { createConfigClient } from '@api/ConfigClient'
 import { createDeviceClient } from '@api/DeviceClient'
 import {
   AnalysisErrorCodes,
+  isSameAnalysisSourceVersion,
   type AnalysisTask,
   type AnalysisTaskSummary,
   type AnalysisPreview,
   type AnalysisPlan
 } from '@shared/analysis'
 import AnalysisChart from '@/components/analysis/AnalysisChart.vue'
+import AnalysisBusinessMap from '@/components/analysis/AnalysisBusinessMap.vue'
+import AnalysisMetrics from '@/components/analysis/AnalysisMetrics.vue'
 import MethodForm from '@/components/analysis/MethodForm.vue'
 import MethodAnswer from '@/components/analysis/MethodAnswer.vue'
 import type { StudyPlan } from '@shared/analysisStudy'
@@ -42,14 +53,28 @@ import WorkbookPreview from '@/components/analysis/WorkbookPreview.vue'
 import NaturalChat from '@/components/analysis/NaturalChat.vue'
 import NaturalDerivedEvidence from '@/components/analysis/NaturalDerivedEvidence.vue'
 import AnalysisReports from '@/components/analysis/AnalysisReports.vue'
+import AnalysisArtifactCenter from '@/components/analysis/AnalysisArtifactCenter.vue'
+import AnalysisTaskChecks from '@/components/analysis/AnalysisTaskChecks.vue'
+import AnalysisCapabilities from '@/components/analysis/AnalysisCapabilities.vue'
+import AnalysisMaterials from '@/components/analysis/AnalysisMaterials.vue'
+import AnalysisFileJobs from '@/components/analysis/AnalysisFileJobs.vue'
+import type { AnalysisArtifact } from '@shared/analysisArtifacts'
 import SqlConnectionPanel from '@/components/analysis/SqlConnectionPanel.vue'
 import PowerBiConnectionPanel from '@/components/analysis/PowerBiConnectionPanel.vue'
 import JoinDatasetForm from '@/components/analysis/JoinDatasetForm.vue'
 import DataOrigin from '@/components/analysis/DataOrigin.vue'
+import SemaPathMark from '@/components/icons/SemaPathMark.vue'
 
 const { t } = useI18n()
 const props = defineProps<{ showGuide?: boolean }>()
 const guideOpen = ref(!!props.showGuide)
+const sidebarStore = useSidebarStore()
+const themeStore = useThemeStore()
+const themeIcons = { light: 'lucide:sun', dark: 'lucide:moon', system: 'lucide:monitor' }
+const sidebarToggleLabel = computed(() =>
+  t(sidebarStore.collapsed ? 'chat.sidebar.expandSidebar' : 'chat.sidebar.collapseSidebar')
+)
+const loadingTasks = ref(true)
 const client = createAnalysisClient()
 const config = createConfigClient()
 const device = createDeviceClient()
@@ -75,13 +100,20 @@ const activeWorkspace = computed(() =>
 const task = ref<AnalysisTask | null>(null)
 const busy = ref(false)
 const error = ref('')
-const tab = ref<'conversation' | 'analysis' | 'evidence' | 'files' | 'reports'>('analysis')
+const tab = ref<TaskPanelState['tab']>('analysis')
 const reportTarget = ref<{ kind: 'run' | 'turn'; id: string } | null>(null)
+const artifactsOpen = ref(false)
+const openedReportId = ref('')
+const openedMaterialId = ref('')
 function goToReports(kind: 'run' | 'turn', id: string) {
+  openedReportId.value = ''
   reportTarget.value = { kind, id }
   tab.value = 'reports'
 }
 const mode = ref<'natural' | 'manual'>('natural')
+const needsPreview = computed(
+  () => tab.value === 'files' || (tab.value === 'analysis' && mode.value === 'manual')
+)
 const selectedDerived = ref<{ turnId: string; factId: string } | null>(null)
 const derivedFact = computed(() =>
   task.value?.turns
@@ -89,6 +121,7 @@ const derivedFact = computed(() =>
     ?.derived.find((fact) => fact.id === selectedDerived.value?.factId)
 )
 const connectionsOpen = ref(false)
+const connectionRevision = ref(0)
 const connector = ref('excel')
 const pbiConnector = computed(
   () => connector.value === 'localPbi' || connector.value === 'cloudPbi'
@@ -97,6 +130,7 @@ const sourceId = ref('')
 const sheet = ref('')
 const headerRow = ref(1)
 const preview = ref<AnalysisPreview | null>(null)
+const previewError = ref('')
 const previewLoading = ref(false)
 let previewToken = 0
 const study = ref<StudyPlan | undefined>()
@@ -123,6 +157,16 @@ let panelOwner = ''
 let panelTimer: ReturnType<typeof setTimeout> | undefined
 let panelScroll: Record<string, number> = {}
 const scrollKey = () => tab.value + ':' + mode.value
+const pendingViewKey = (id: string) => 'semapath.analysis.pendingView.' + id
+const pendingViewSchema = TaskPanelStatePatchSchema.pick({ tab: true, mode: true })
+function readPendingView(id: string) {
+  try {
+    const stored = localStorage.getItem(pendingViewKey(id))
+    return stored ? pendingViewSchema.parse(JSON.parse(stored)) : {}
+  } catch {
+    return {}
+  }
+}
 function snapshotPanels(): TaskPanelState {
   return {
     version: 1,
@@ -164,7 +208,15 @@ async function persistPanels() {
   try {
     await client.savePanels(id, state)
   } catch (cause) {
-    if (!disposed) reportError(cause)
+    if (!disposed && panelOwner === id) reportError(cause)
+    return
+  }
+  try {
+    const view = JSON.stringify({ tab: state.tab, mode: state.mode })
+    if (localStorage.getItem(pendingViewKey(id)) === view)
+      localStorage.removeItem(pendingViewKey(id))
+  } catch {
+    /* Panel state has already been saved in the main process. */
   }
 }
 function schedulePanels() {
@@ -175,15 +227,33 @@ function schedulePanels() {
   }, 250)
 }
 function onPanelScroll() {
-  if (restoringPanels || !mainPanel.value) return
+  if (restoringPanels || artifactsOpen.value || !mainPanel.value) return
   panelScroll[scrollKey()] = mainPanel.value.scrollTop
   schedulePanels()
 }
 watch(() => snapshotPanels(), schedulePanels, { deep: true })
+watch(
+  [tab, mode],
+  () => {
+    if (restoringPanels || !panelOwner) return
+    try {
+      localStorage.setItem(
+        pendingViewKey(panelOwner),
+        JSON.stringify({ tab: tab.value, mode: mode.value })
+      )
+    } catch {
+      /* The panel still saves through IPC. */
+    }
+    void persistPanels()
+  },
+  { flush: 'sync' }
+)
 watch([tab, mode], async () => {
   if (restoringPanels) return
   await nextTick()
+  if (restoringPanels || disposed) return
   if (mainPanel.value) mainPanel.value.scrollTop = panelScroll[scrollKey()] ?? 0
+  if (needsPreview.value && !preview.value && !previewLoading.value) void loadPreview()
 })
 provide(ANALYSIS_FOLLOWUP, {
   async request(origin, text, intent) {
@@ -226,33 +296,43 @@ function locateContext(context: AnalysisContext) {
     tab.value = 'analysis'
   }
 }
-async function guideAction(action: 'model' | 'task' | 'data' | 'file' | 'advanced') {
-  if (action === 'model') {
-    await config.openSettings()
-    return
-  }
+function openSettings(route?: 'settings-provider') {
+  return config.openSettings(route ? { routeName: route } : undefined).catch(reportError)
+}
+async function guideAction(action: 'model' | 'task' | 'data' | 'file' | 'advanced' | 'manual') {
+  if (action === 'model') return openSettings('settings-provider')
   if (!task.value) await createTask()
   if (!task.value) return
   guideOpen.value = false
-  if (action === 'task' || action === 'advanced') tab.value = 'conversation'
-  else {
-    tab.value = 'files'
-    connector.value = action === 'file' ? 'file' : 'excel'
-    connectionsOpen.value = true
+  if (action === 'task' || action === 'advanced') {
+    tab.value = 'conversation'
+    return
   }
+  if (action === 'manual') {
+    tab.value = 'analysis'
+    mode.value = 'manual'
+  } else {
+    tab.value = 'files'
+  }
+  connector.value = action === 'file' ? 'file' : 'excel'
+  connectionsOpen.value = action !== 'manual' || !task.value.sources.length
 }
 const renaming = ref(false)
 const titleDraft = ref('')
 const copied = ref(false)
 const source = computed(() => task.value?.sources.find((item) => item.id === sourceId.value))
-const run = computed(() => task.value?.runs.find((item) => item.id === runId.value))
-const columns = computed(() => preview.value?.columns ?? [])
-const historicalChanged = computed(
-  () =>
-    !!run.value &&
-    task.value?.sources.find((item) => item.id === run.value?.source.id)?.sha256 !==
-      run.value.source.sha256
+const manualRuns = computed(() => task.value?.runs.filter((item) => !item.metric) ?? [])
+const run = computed(() =>
+  tab.value === 'evidence'
+    ? task.value?.runs.find((item) => item.id === runId.value && item.values.length > 0)
+    : (manualRuns.value.find((item) => item.id === runId.value) ?? manualRuns.value.at(-1))
 )
+const columns = computed(() => preview.value?.columns ?? [])
+const historicalChanged = computed(() => {
+  const previous = run.value?.source
+  const active = previous && task.value?.sources.find((item) => item.id === previous.id)
+  return !!previous && !isSameAnalysisSourceVersion(active, previous)
+})
 const canCalculate = computed(
   () =>
     !!task.value &&
@@ -264,13 +344,16 @@ const canCalculate = computed(
     !busy.value &&
     methodValid.value
 )
-function reportError(cause: unknown) {
+function errorMessage(cause: unknown) {
   const code =
     cause instanceof Error &&
     AnalysisErrorCodes.includes(cause.message as (typeof AnalysisErrorCodes)[number])
       ? cause.message
       : 'STORAGE_ERROR'
-  error.value = t(`analysis.errors.${code}`)
+  return t(`analysis.errors.${code}`)
+}
+function reportError(cause: unknown) {
+  error.value = errorMessage(cause)
 }
 async function act(action: () => Promise<void>) {
   if (busy.value) return
@@ -344,14 +427,20 @@ async function refreshWorkspace(taskId?: string) {
 }
 async function selectTask(id: string) {
   const version = ++selectionVersion
+  ++refreshVersion
   await persistPanels()
   if (disposed || version !== selectionVersion) return
   previewToken++
   preview.value = null
+  previewLoading.value = false
+  previewError.value = ''
   const [selected, saved] = await Promise.all([client.get(id), client.panels(id)])
   if (disposed || version !== selectionVersion) return
+  const pendingView = readPendingView(id)
   restoringPanels = true
   guideOpen.value = false
+  artifactsOpen.value = false
+  openedReportId.value = ''
   pendingInsertion.value = null
   task.value = selected
   operations.value = []
@@ -379,7 +468,7 @@ async function selectTask(id: string) {
     )
       ? saved.selectedDerived
       : null
-  mode.value = saved.mode
+  mode.value = pendingView.mode ?? saved.mode
   selectedTurnId.value =
     selected.turns.find((item) => item.id === saved.turnId)?.id ?? selected.turns.at(-1)?.id ?? ''
   reportTarget.value =
@@ -392,7 +481,7 @@ async function selectTask(id: string) {
   renaming.value = false
   connectionsOpen.value = saved.connectionsOpen
   connector.value = saved.connector
-  tab.value = saved.tab
+  tab.value = pendingView.tab ?? saved.tab
   question.value = saved.manual?.question ?? ''
   unit.value = saved.manual?.unit ?? ''
   period.value = saved.manual?.period ?? ''
@@ -409,13 +498,37 @@ async function selectTask(id: string) {
   await nextTick()
   restoringPanels = false
   if (mainPanel.value) mainPanel.value.scrollTop = panelScroll[scrollKey()] ?? 0
-  void loadPreview()
+  if (pendingView.tab || pendingView.mode) void persistPanels()
+  if (needsPreview.value) void loadPreview()
   try {
     localStorage.setItem('semapath.analysis.activeTask', id)
   } catch {
     /* Selection remains usable without local storage. */
   }
   void refreshWorkspace(id)
+}
+function showArtifacts() {
+  guideOpen.value = false
+  artifactsOpen.value = true
+  if (mainPanel.value) mainPanel.value.scrollTop = 0
+}
+async function closeArtifacts() {
+  artifactsOpen.value = false
+  await nextTick()
+  if (mainPanel.value) mainPanel.value.scrollTop = panelScroll[scrollKey()] ?? 0
+}
+async function openArtifact(item: AnalysisArtifact) {
+  await selectTask(item.taskId)
+  if (task.value?.id !== item.taskId) return
+  if (item.kind === 'report') {
+    openedReportId.value = item.id
+    tab.value = 'reports'
+  } else if (item.kind === 'material') {
+    openedMaterialId.value = item.id
+    tab.value = 'files'
+  } else {
+    await inspectSource(item.id)
+  }
 }
 async function createTask() {
   await act(async () => {
@@ -425,8 +538,79 @@ async function createTask() {
     connectionsOpen.value = true
   })
 }
+const taskContextMenu = ref<{ x: number; y: number; entry: AnalysisWorkspaceEntry } | null>(null)
+const deleteTarget = ref<AnalysisWorkspaceEntry | null>(null)
+const deleteDialogOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open && !busy.value) deleteTarget.value = null
+  }
+})
+function closeTaskContextMenu() {
+  taskContextMenu.value = null
+}
+function openTaskContextMenu(event: MouseEvent, entry: AnalysisWorkspaceEntry) {
+  if (!entry.taskId) return
+  const menuW = 168
+  const menuH = 92
+  const x = Math.min(event.clientX, Math.max(8, window.innerWidth - menuW - 8))
+  const y = Math.min(event.clientY, Math.max(8, window.innerHeight - menuH - 8))
+  taskContextMenu.value = { x, y, entry }
+}
+function requestDeleteTask(entry: AnalysisWorkspaceEntry) {
+  closeTaskContextMenu()
+  if (!entry.taskId) return
+  deleteTarget.value = entry
+}
+async function startRenameFromMenu(entry: AnalysisWorkspaceEntry) {
+  closeTaskContextMenu()
+  if (!entry.taskId) return
+  if (task.value?.id !== entry.taskId) {
+    await act(() => selectEntry(entry))
+  }
+  if (task.value?.id === entry.taskId) {
+    titleDraft.value = task.value.title
+    renaming.value = true
+  }
+}
+async function confirmDeleteTask() {
+  const target = deleteTarget.value
+  if (!target?.taskId) return
+  const targetTaskId = target.taskId
+  const wasCurrent = task.value?.id === targetTaskId
+  await act(async () => {
+    await client.deleteTask(targetTaskId)
+    deleteTarget.value = null
+    if (wasCurrent) {
+      clearTimeout(panelTimer)
+      panelOwner = ''
+      task.value = null
+      preview.value = null
+      sourceId.value = ''
+      runId.value = ''
+      selectedTurnId.value = ''
+      reportTarget.value = null
+    }
+    await updateList()
+    if (wasCurrent) {
+      const nextEntry = workspaceEntries.value.find((entry) => entry.taskId)
+      if (nextEntry?.taskId) {
+        await selectTask(nextEntry.taskId)
+      }
+    }
+  })
+}
+function handleGlobalPointerDown() {
+  if (taskContextMenu.value) closeTaskContextMenu()
+}
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && taskContextMenu.value) {
+    closeTaskContextMenu()
+  }
+}
 async function loadPreview(page = 1) {
   const token = ++previewToken
+  previewError.value = ''
   const currentTaskId = task.value?.id
   if (!currentTaskId || !source.value || !sheet.value) {
     preview.value = null
@@ -436,7 +620,7 @@ async function loadPreview(page = 1) {
   if (!Number.isInteger(headerRow.value) || headerRow.value < 1) {
     preview.value = null
     previewLoading.value = false
-    reportError(new Error('INVALID_COLUMN'))
+    previewError.value = t('analysis.errors.INVALID_COLUMN')
     return
   }
   previewLoading.value = true
@@ -448,14 +632,13 @@ async function loadPreview(page = 1) {
       headerRow: headerRow.value,
       page
     })
-    if (token === previewToken) {
+    if (token === previewToken && !disposed) {
       preview.value = result
-      error.value = ''
     }
   } catch (cause) {
-    if (token === previewToken) {
+    if (token === previewToken && !disposed) {
       preview.value = null
-      reportError(cause)
+      previewError.value = errorMessage(cause)
     }
   } finally {
     if (token === previewToken) previewLoading.value = false
@@ -463,21 +646,25 @@ async function loadPreview(page = 1) {
 }
 watch(sourceId, () => {
   if (restoringPanels) return
+  previewToken++
+  previewLoading.value = false
   measure.value = ''
   groupBy.value = ''
   filterColumn.value = ''
   preview.value = null
   sheet.value = source.value?.sheets[0]?.name ?? ''
   headerRow.value = source.value?.sheets[0]?.firstRow ?? 1
-  void loadPreview()
+  if (needsPreview.value) void loadPreview()
 })
 watch([sheet, headerRow], () => {
   if (restoringPanels) return
+  previewToken++
+  previewLoading.value = false
   measure.value = ''
   groupBy.value = ''
   filterColumn.value = ''
   preview.value = null
-  void loadPreview()
+  if (needsPreview.value) void loadPreview()
 })
 async function pickFiles() {
   if (!task.value) return
@@ -502,12 +689,14 @@ async function removeSource(id: string) {
     await updateList()
   })
 }
-async function refreshSource() {
-  if (!task.value || !source.value) return
+async function refreshSource(reselect = false) {
+  if (!task.value || !source.value || source.value.origin) return
   const taskId = task.value.id
   const id = sourceId.value
+  const index = task.value.sources.findIndex((item) => item.id === id)
   await act(async () => {
-    task.value = await client.refresh(taskId, id)
+    task.value = reselect ? await client.pick(taskId, id) : await client.refresh(taskId, id)
+    sourceId.value = task.value.sources[index]?.id ?? id
     if (!source.value?.sheets.some((item) => item.name === sheet.value))
       sheet.value = source.value?.sheets[0]?.name ?? ''
     headerRow.value = source.value?.sheets.find((item) => item.name === sheet.value)?.firstRow ?? 1
@@ -575,8 +764,17 @@ function inspectDerived(turnId: string, factId: string) {
   selectedDerived.value = { turnId, factId }
   tab.value = 'evidence'
 }
+function updateTaskDetails(updated: AnalysisTask) {
+  if (disposed || task.value?.id !== updated.id) return
+  ++refreshVersion
+  task.value = updated
+  void refreshWorkspace(updated.id)
+  void updateList().catch(reportError)
+}
 async function updateNatural(updated: AnalysisTask) {
-  const previousSources = new Set(task.value?.sources.map((source) => source.id))
+  if (disposed || task.value?.id !== updated.id) return
+  ++refreshVersion
+  const previousSources = new Set(task.value.sources.map((source) => source.id))
   task.value = updated
   const added = updated.sources.filter((source) => !previousSources.has(source.id))
   if (added.length) {
@@ -586,6 +784,7 @@ async function updateNatural(updated: AnalysisTask) {
   runId.value = updated.runs.at(-1)?.id ?? ''
   selectedIndex.value = 0
   selectedDerived.value = null
+  void refreshWorkspace(updated.id)
   try {
     await updateList()
   } catch (cause) {
@@ -597,6 +796,10 @@ async function inspectSource(id: string) {
   tab.value = 'files'
   await nextTick()
   await loadPreview()
+}
+function openPbiConnector(kind: 'local' | 'cloud') {
+  connector.value = kind === 'cloud' ? 'cloudPbi' : 'localPbi'
+  connectionsOpen.value = true
 }
 async function updateDataset(updated: AnalysisTask) {
   busy.value = false
@@ -685,6 +888,8 @@ watch(
   }
 )
 onMounted(() => {
+  window.addEventListener('pointerdown', handleGlobalPointerDown)
+  window.addEventListener('keydown', handleGlobalKeydown)
   offAnalysis = client.onChanged(({ taskId }) => {
     void refreshWorkspace(taskId)
   })
@@ -703,6 +908,8 @@ onMounted(() => {
     const id = tasks.value.find((item) => item.id === last)?.id ?? tasks.value[0]?.id
     if (id) await selectTask(id)
     if (props.showGuide || !id) guideOpen.value = true
+  }).finally(() => {
+    loadingTasks.value = false
   })
 })
 onBeforeUnmount(() => {
@@ -711,75 +918,196 @@ onBeforeUnmount(() => {
   disposed = true
   selectionVersion++
   refreshVersion++
+  window.removeEventListener('pointerdown', handleGlobalPointerDown)
+  window.removeEventListener('keydown', handleGlobalKeydown)
   offAnalysis?.()
   offSessions?.()
 })
 </script>
 <template>
   <div data-testid="analysis-workbench" class="analysis-workbench">
-    <aside class="analysis-task-sidebar" :aria-label="t('analysis.title')">
-      <div class="analysis-brand">
-        <Icon icon="lucide:route" aria-hidden="true" /><strong>{{ t('analysis.product') }}</strong>
-      </div>
+    <aside
+      class="analysis-task-sidebar"
+      :class="{ 'analysis-task-sidebar--collapsed': sidebarStore.collapsed }"
+      data-testid="window-sidebar"
+      :aria-label="t('analysis.title')"
+    >
+      <button
+        type="button"
+        class="analysis-brand"
+        data-testid="sidebar-analysis-button"
+        :aria-label="t('analysis.title')"
+        :title="t('analysis.title')"
+        @click="guideOpen = false"
+      >
+        <SemaPathMark size="sm" />
+        <strong v-if="!sidebarStore.collapsed">{{ t('analysis.product') }}</strong>
+      </button>
       <Button
+        variant="outline"
         data-testid="analysis-new-task"
         class="new-task-button"
         :disabled="busy"
+        :aria-label="t('analysis.newTask')"
+        :title="t('analysis.newTask')"
         @click="createTask"
-        ><Icon icon="lucide:plus" aria-hidden="true" />{{ t('analysis.newTask') }}</Button
       >
-      <Input
-        v-model="search"
-        class="workspace-search"
-        data-testid="workspace-search"
-        :aria-label="t('analysis.workspace.search')"
-        :placeholder="t('analysis.workspace.search')"
-      />
-      <h2>{{ t('analysis.workspace.allTasks') }}</h2>
-      <div class="task-list">
-        <p v-if="!filteredEntries.length" class="analysis-muted">
-          {{ t(search ? 'analysis.workspace.noResults' : 'analysis.tasksEmpty') }}
-        </p>
-        <button
-          v-for="item in filteredEntries"
-          :key="item.id"
-          type="button"
-          class="task-list-item"
-          :class="{ selected: task?.id === item.taskId }"
-          :aria-current="task?.id === item.taskId ? 'page' : undefined"
-          :disabled="busy || chatLoading"
-          :data-testid="'workspace-task-' + item.id"
-          @click="act(() => selectEntry(item))"
-        >
-          <Icon
-            :icon="item.isPinned ? 'lucide:pin' : 'lucide:message-square'"
-            aria-hidden="true"
-          /><span :title="item.title">{{ item.title }}</span
-          ><small>{{ item.runCount }}</small>
-        </button>
+        <Icon icon="lucide:plus" aria-hidden="true" />
+        <span v-if="!sidebarStore.collapsed">{{ t('analysis.newTask') }}</span>
+      </Button>
+      <div v-show="!sidebarStore.collapsed" id="analysis-task-list" class="analysis-sidebar-tasks">
+        <Input
+          v-model="search"
+          class="workspace-search"
+          data-testid="workspace-search"
+          :aria-label="t('analysis.workspace.search')"
+          :placeholder="t('analysis.workspace.search')"
+        />
+        <h2>{{ t('analysis.workspace.allTasks') }}</h2>
+        <div class="task-list" :aria-busy="loadingTasks">
+          <p v-if="loadingTasks" class="analysis-muted" role="status">{{ t('common.loading') }}</p>
+          <p v-else-if="!filteredEntries.length" class="analysis-muted" role="status">
+            {{ t(search ? 'analysis.workspace.noResults' : 'analysis.tasksEmpty') }}
+          </p>
+          <div
+            v-for="item in filteredEntries"
+            :key="item.id"
+            class="task-list-row"
+            :class="{ selected: task?.id === item.taskId }"
+            @contextmenu.prevent="openTaskContextMenu($event, item)"
+          >
+            <button
+              type="button"
+              class="task-list-item"
+              :class="{ selected: task?.id === item.taskId }"
+              :aria-current="task?.id === item.taskId ? 'page' : undefined"
+              :disabled="busy || chatLoading"
+              :data-testid="'workspace-task-' + item.id"
+              @click="act(() => selectEntry(item))"
+            >
+              <Icon
+                :icon="item.isPinned ? 'lucide:pin' : 'lucide:message-square'"
+                aria-hidden="true"
+              />
+              <span :title="item.title">{{ item.title }}</span>
+              <small class="task-run-count">{{ item.runCount }}</small>
+            </button>
+            <button
+              v-if="item.taskId"
+              type="button"
+              class="task-row-delete"
+              :disabled="busy || chatLoading"
+              :data-testid="'workspace-task-delete-' + item.id"
+              :title="t('analysis.deleteTask')"
+              :aria-label="t('analysis.deleteTask')"
+              @click.stop="requestDeleteTask(item)"
+            >
+              <Icon icon="lucide:trash-2" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
-      <p class="sidebar-description">{{ t('analysis.taskHint') }}</p>
-      <button
-        type="button"
-        class="settings-link"
-        data-testid="analysis-guide-open"
-        @click="guideOpen = true"
-      >
-        <Icon icon="lucide:book-open" aria-hidden="true" />{{ t('analysis.guide.title') }}
-      </button>
-      <button type="button" class="settings-link" @click="config.openSettings()">
-        <Icon icon="lucide:settings-2" aria-hidden="true" />{{ t('analysis.openSettings') }}
-      </button>
+      <footer class="analysis-sidebar-footer">
+        <button
+          type="button"
+          class="analysis-sidebar-link"
+          data-testid="artifact-center-button"
+          :aria-label="t('analysis.artifacts.title')"
+          :aria-current="artifactsOpen && !guideOpen ? 'page' : undefined"
+          :title="t('analysis.artifacts.title')"
+          :disabled="busy || chatLoading"
+          @click="showArtifacts"
+        >
+          <Icon icon="lucide:folder-archive" aria-hidden="true" />
+          <span v-if="!sidebarStore.collapsed">{{ t('analysis.artifacts.title') }}</span>
+        </button>
+        <RouterLink
+          class="analysis-sidebar-link"
+          :to="{ name: 'chat' }"
+          data-testid="workbench-general-chat"
+          :aria-label="t('routes.chat')"
+          :title="t('routes.chat')"
+        >
+          <Icon icon="lucide:messages-square" aria-hidden="true" />
+          <span v-if="!sidebarStore.collapsed">{{ t('routes.chat') }}</span>
+        </RouterLink>
+        <RouterLink
+          class="analysis-sidebar-link"
+          :to="{ name: 'plugins-skills' }"
+          data-testid="app-plugins-button"
+          :aria-label="t('routes.plugins')"
+          :title="t('routes.plugins')"
+        >
+          <Icon icon="lucide:puzzle" aria-hidden="true" />
+          <span v-if="!sidebarStore.collapsed">{{ t('routes.plugins') }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="analysis-sidebar-link"
+          data-testid="analysis-guide-open"
+          :aria-label="t('analysis.guide.title')"
+          :title="t('analysis.guide.title')"
+          @click="guideOpen = true"
+        >
+          <Icon icon="lucide:book-open" aria-hidden="true" />
+          <span v-if="!sidebarStore.collapsed">{{ t('analysis.guide.title') }}</span>
+        </button>
+        <div class="analysis-sidebar-controls">
+          <button
+            type="button"
+            class="analysis-sidebar-link settings-link"
+            data-testid="app-settings-button"
+            :aria-label="t('analysis.openSettings')"
+            :title="t('analysis.openSettings')"
+            @click="openSettings()"
+          >
+            <Icon icon="lucide:settings-2" aria-hidden="true" />
+            <span v-if="!sidebarStore.collapsed">{{ t('routes.settings') }}</span>
+          </button>
+          <button
+            type="button"
+            class="analysis-sidebar-icon"
+            data-testid="window-sidebar-theme-toggle"
+            :aria-label="t('chat.sidebar.themeToggle')"
+            :title="t('chat.sidebar.themeToggle')"
+            @click="themeStore.cycleTheme().catch(reportError)"
+          >
+            <Icon :icon="themeIcons[themeStore.themeMode]" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="analysis-sidebar-icon"
+            data-testid="window-sidebar-toggle"
+            aria-controls="analysis-task-list"
+            :aria-expanded="!sidebarStore.collapsed"
+            :aria-label="sidebarToggleLabel"
+            :title="sidebarToggleLabel"
+            @click="sidebarStore.toggleSidebar()"
+          >
+            <Icon
+              :icon="sidebarStore.collapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </footer>
     </aside>
     <main
       ref="mainPanel"
       class="analysis-main"
-      :class="{ 'conversation-mode': tab === 'conversation' && !guideOpen }"
+      :class="{ 'conversation-mode': tab === 'conversation' && !guideOpen && !artifactsOpen }"
       :aria-busy="busy"
       @scroll.passive="onPanelScroll"
     >
-      <div v-if="error" role="alert" class="analysis-error" data-testid="analysis-error">
-        <Icon icon="lucide:circle-alert" aria-hidden="true" /><span>{{ error }}</span>
+      <div
+        v-if="error || (!artifactsOpen && needsPreview && previewError)"
+        role="alert"
+        class="analysis-error"
+        data-testid="analysis-error"
+      >
+        <Icon icon="lucide:circle-alert" aria-hidden="true" /><span>{{
+          error || previewError
+        }}</span>
       </div>
       <TaskGettingStarted
         v-if="guideOpen"
@@ -787,9 +1115,18 @@ onBeforeUnmount(() => {
         :has-task="!!task"
         :has-files="!!task?.sources.length"
         :has-results="!!task?.runs.length"
+        :busy="busy"
         @action="guideAction"
         @back="guideOpen = false"
       />
+      <AnalysisArtifactCenter
+        v-else-if="artifactsOpen"
+        @back="closeArtifacts"
+        @open="(item) => act(() => openArtifact(item))"
+      />
+      <div v-else-if="loadingTasks" class="analysis-empty" role="status">
+        <p>{{ t('common.loading') }}</p>
+      </div>
       <div v-else-if="!task" class="analysis-empty">
         <Icon icon="lucide:chart-no-axes-combined" aria-hidden="true" />
         <h1>{{ t('analysis.noTask') }}</h1>
@@ -812,7 +1149,7 @@ onBeforeUnmount(() => {
             </button>
           </form>
           <template v-else
-            ><h1>{{ task.title }}</h1>
+            ><h1 :title="task.title">{{ task.title }}</h1>
             <button
               type="button"
               class="icon-button"
@@ -855,6 +1192,55 @@ onBeforeUnmount(() => {
             t('analysis.errors.WORKSPACE_SESSION_MISSING')
           }}</span>
         </div>
+        <nav class="workbench-tabs" :aria-label="t('analysis.analysis')">
+          <button
+            v-for="type in [
+              'conversation',
+              'analysis',
+              'metrics',
+              'map',
+              'evidence',
+              'files',
+              'reports'
+            ] as const"
+            :key="type"
+            type="button"
+            :data-testid="`analysis-tab-${type}`"
+            :aria-pressed="tab === type"
+            @click="tab = type"
+          >
+            <Icon
+              :icon="
+                type === 'conversation'
+                  ? 'lucide:messages-square'
+                  : type === 'analysis'
+                    ? 'lucide:chart-no-axes-combined'
+                    : type === 'map'
+                      ? 'lucide:network'
+                      : type === 'metrics'
+                        ? 'lucide:calculator'
+                        : type === 'evidence'
+                          ? 'lucide:list-checks'
+                          : type === 'reports'
+                            ? 'lucide:file-down'
+                            : 'lucide:folder-open'
+              "
+              aria-hidden="true"
+            />{{
+              t(
+                type === 'conversation'
+                  ? 'analysis.workspace.conversation'
+                  : type === 'reports'
+                    ? 'analysis.reports.title'
+                    : type === 'map'
+                      ? 'analysis.graph.title'
+                      : type === 'metrics'
+                        ? 'analysis.metrics.title'
+                        : `analysis.${type}`
+              )
+            }}
+          </button>
+        </nav>
         <section class="task-data-strip">
           <div>
             <div class="data-strip-title">
@@ -864,8 +1250,8 @@ onBeforeUnmount(() => {
                   : t('analysis.taskData')
               }}</strong>
             </div>
-            <p class="analysis-muted">
-              {{ task.sources.length ? t('analysis.taskHint') : t('analysis.connectionHint') }}
+            <p v-if="!task.sources.length" class="analysis-muted">
+              {{ t('analysis.connectionHint') }}
             </p>
           </div>
           <div class="data-actions">
@@ -933,6 +1319,7 @@ onBeforeUnmount(() => {
             :mode="connector === 'localPbi' ? 'local' : 'cloud'"
             :global-busy="busy"
             @busy="busy = $event"
+            @bound="connectionRevision++"
             @updated="updateDataset"
           />
           <JoinDatasetForm
@@ -957,39 +1344,6 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </section>
-        <nav class="workbench-tabs" :aria-label="t('analysis.analysis')">
-          <button
-            v-for="type in ['conversation', 'analysis', 'evidence', 'files', 'reports'] as const"
-            :key="type"
-            type="button"
-            :data-testid="`analysis-tab-${type}`"
-            :aria-pressed="tab === type"
-            @click="tab = type"
-          >
-            <Icon
-              :icon="
-                type === 'conversation'
-                  ? 'lucide:messages-square'
-                  : type === 'analysis'
-                    ? 'lucide:chart-no-axes-combined'
-                    : type === 'evidence'
-                      ? 'lucide:list-checks'
-                      : type === 'reports'
-                        ? 'lucide:file-down'
-                        : 'lucide:folder-open'
-              "
-              aria-hidden="true"
-            />{{
-              t(
-                type === 'conversation'
-                  ? 'analysis.workspace.conversation'
-                  : type === 'reports'
-                    ? 'analysis.reports.title'
-                    : `analysis.${type}`
-              )
-            }}
-          </button>
-        </nav>
         <p
           v-if="task.branch"
           class="px-5 py-2 text-xs text-foreground/75"
@@ -1026,15 +1380,32 @@ onBeforeUnmount(() => {
           :open="toolsOpen"
           @toggle="toolsOpen = ($event.target as HTMLDetailsElement).open"
         >
-          <summary>{{ t('analysis.workspace.toolHistory') }}</summary>
+          <summary>
+            {{ t('analysis.workspace.toolHistory') }}
+            <span v-if="operations[0]?.state === 'interrupted'">
+              · {{ t('analysis.workspace.states.interrupted') }}
+            </span>
+          </summary>
           <ol>
             <li v-for="entry in operations" :key="entry.id">
-              <span>{{ t('analysis.workspace.tools.' + entry.tool) }}</span>
+              <span>{{
+                t(
+                  entry.tool === 'natural_analysis'
+                    ? 'analysis.natural.naturalTitle'
+                    : 'analysis.workspace.tools.' + entry.tool
+                )
+              }}</span>
               <span
                 :class="{
                   'analysis-error-text': entry.state === 'failed' || entry.state === 'interrupted'
                 }"
-                >{{ t('analysis.workspace.states.' + entry.state) }}</span
+                >{{
+                  t(
+                    entry.state === 'cancelled'
+                      ? 'analysis.reports.status.cancelled'
+                      : 'analysis.workspace.states.' + entry.state
+                  )
+                }}</span
               >
               <time :datetime="entry.createdAt">{{
                 new Date(entry.createdAt).toLocaleString()
@@ -1067,22 +1438,60 @@ onBeforeUnmount(() => {
           :key="task.id"
           :task="task"
           :global-busy="busy"
+          :connection-revision="connectionRevision"
           @busy="busy = $event"
           @updated="updateNatural"
           @inspect="inspectNatural"
           @derived="inspectDerived"
           @report="goToReports"
           @source="inspectSource"
+          @repair-source="tab = 'files'"
+          @repair-connection="openPbiConnector"
+        />
+        <AnalysisBusinessMap
+          v-if="tab === 'map'"
+          :key="task.id"
+          :task="task"
+          @updated="updateTaskDetails"
+          @inspect="inspectNatural"
+        />
+        <AnalysisMetrics
+          v-if="tab === 'metrics'"
+          :key="task.id"
+          :task="task"
+          @updated="updateTaskDetails"
+          @report="goToReports"
+          @files="tab = 'files'"
         />
         <AnalysisReports
           v-if="tab === 'reports'"
           :key="task.id"
           :task="task"
           :initial-target="reportTarget"
+          :initial-report-id="openedReportId"
+        />
+        <AnalysisMaterials
+          v-if="tab === 'files'"
+          :key="task.id"
+          :task="task"
+          :initial-id="openedMaterialId"
+          @updated="updateTaskDetails"
+        />
+        <AnalysisTaskChecks v-if="tab === 'files'" :key="task.id" :task-id="task.id" />
+        <AnalysisCapabilities v-if="tab === 'files'" :key="task.id" :task-id="task.id" />
+        <AnalysisFileJobs
+          v-if="tab === 'files'"
+          :key="task.id"
+          :task-id="task.id"
+          @source="inspectSource"
         />
         <div
           v-show="
-            tab !== 'conversation' && tab !== 'reports' && (tab !== 'analysis' || mode === 'manual')
+            tab !== 'conversation' &&
+            tab !== 'reports' &&
+            tab !== 'metrics' &&
+            tab !== 'map' &&
+            (tab !== 'analysis' || mode === 'manual')
           "
           class="workbench-content"
         >
@@ -1136,9 +1545,19 @@ onBeforeUnmount(() => {
                 class="analysis-button refresh-button"
                 v-if="!source?.origin"
                 :disabled="busy || previewLoading"
-                @click="refreshSource"
+                @click="refreshSource()"
               >
                 <Icon icon="lucide:refresh-cw" aria-hidden="true" />{{ t('analysis.refresh') }}
+              </button>
+              <button
+                v-if="source && !source.origin"
+                type="button"
+                class="analysis-button"
+                data-testid="analysis-reselect-file"
+                :disabled="busy || previewLoading"
+                @click="refreshSource(true)"
+              >
+                <Icon icon="lucide:folder-open" aria-hidden="true" />{{ t('analysis.replaceFile') }}
               </button>
             </div>
             <p v-if="preview?.changed" role="status" class="analysis-notice">
@@ -1161,7 +1580,7 @@ onBeforeUnmount(() => {
               <p class="analysis-muted">{{ t('analysis.limitations') }}</p></template
             >
             <template v-else>
-              <div v-if="task.runs.length" class="history-control">
+              <div v-if="manualRuns.length" class="history-control">
                 <label
                   >{{ t('analysis.history')
                   }}<select
@@ -1169,11 +1588,7 @@ onBeforeUnmount(() => {
                     data-testid="analysis-history"
                     @change="selectedDerived = null"
                   >
-                    <option
-                      v-for="item in [...task.runs].reverse()"
-                      :key="item.id"
-                      :value="item.id"
-                    >
+                    <option v-for="item in manualRuns.toReversed()" :key="item.id" :value="item.id">
                       {{ new Date(item.createdAt).toLocaleString() }} ·
                       {{
                         item.plan.question ||
@@ -1480,6 +1895,47 @@ onBeforeUnmount(() => {
       </template>
     </main>
     <AnalysisQuoteToolbar v-if="tab !== 'conversation' && !guideOpen" :root="mainPanel" />
+    <div
+      v-if="taskContextMenu"
+      data-testid="workspace-task-context-menu"
+      class="task-context-menu"
+      role="menu"
+      :style="{ left: `${taskContextMenu.x}px`, top: `${taskContextMenu.y}px` }"
+      @pointerdown.stop
+    >
+      <button
+        type="button"
+        role="menuitem"
+        class="task-context-menu-item"
+        data-testid="workspace-task-menu-rename"
+        @click="startRenameFromMenu(taskContextMenu.entry)"
+      >
+        <Icon icon="lucide:pencil" aria-hidden="true" />
+        <span>{{ t('analysis.rename') }}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="task-context-menu-item danger"
+        data-testid="workspace-task-menu-delete"
+        @click="requestDeleteTask(taskContextMenu.entry)"
+      >
+        <Icon icon="lucide:trash-2" aria-hidden="true" />
+        <span>{{ t('analysis.deleteTask') }}</span>
+      </button>
+    </div>
+    <DcConfirmDialog
+      :open="deleteDialogOpen"
+      :title="t('analysis.deleteTaskTitle')"
+      :description="t('analysis.deleteTaskDescription', { title: deleteTarget?.title ?? '' })"
+      :confirm-label="t('analysis.deleteTaskConfirm')"
+      :cancel-label="t('analysis.cancel')"
+      :confirm-attrs="{ 'data-testid': 'workspace-task-delete-confirm' }"
+      :busy="busy"
+      danger
+      @update:open="deleteDialogOpen = $event"
+      @confirm="confirmDeleteTask"
+    />
   </div>
 </template>
 <style>
@@ -1503,7 +1959,7 @@ onBeforeUnmount(() => {
   padding: 8px 14px;
   color: var(--analysis-muted);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .analysis-modes button[aria-pressed='true'] {
   color: var(--foreground);
@@ -1518,10 +1974,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   color: var(--foreground);
   background: var(--background);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .dark .analysis-workbench {
-  --analysis-blue: #85b4ff;
+  --analysis-blue: var(--foreground);
 }
 .analysis-workbench ::selection {
   background: color-mix(in srgb, var(--analysis-blue) 22%, transparent);
@@ -1547,31 +2003,60 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 .analysis-task-sidebar {
-  width: 218px;
+  width: 208px;
+  min-height: 0;
   flex-shrink: 0;
-  padding: 20px 12px 12px;
-  border-right: 1px solid var(--border);
+  padding: 10px 10px 8px;
+  border-inline-end: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+  gap: 10px;
+  background: var(--workbench-sidebar-bg, var(--sidebar));
+}
+.analysis-task-sidebar.analysis-task-sidebar--collapsed {
+  width: 55px;
+  padding-inline: 8px;
 }
 .analysis-brand {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 3px 8px 8px;
-  font-size: 19px;
+  min-height: 36px;
+  padding: 0 5px;
+  border-radius: 8px;
+  text-align: start;
+  font-size: 1.125rem;
   letter-spacing: -0.02em;
 }
-.analysis-brand svg {
+.analysis-brand-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
   color: var(--analysis-blue);
-  width: 22px;
-  height: 22px;
+  background: color-mix(in srgb, var(--analysis-blue) 11%, var(--background));
+}
+.analysis-brand-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.analysis-brand:hover,
+.analysis-sidebar-link:hover,
+.analysis-sidebar-icon:hover {
+  background: var(--accent);
+}
+.analysis-sidebar-tasks {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .analysis-task-sidebar h2 {
-  margin: 13px 8px 0;
-  font-size: 12px;
+  margin: 8px 7px 0;
+  font-size: 0.75rem;
   color: var(--analysis-muted);
   font-weight: 500;
 }
@@ -1581,22 +2066,47 @@ onBeforeUnmount(() => {
 }
 .new-task-button {
   justify-content: flex-start;
-  gap: 9px;
+  gap: 8px;
+  height: 32px;
+  border-color: var(--border);
+  background: hsl(0 0% 100% / 0.02);
+  color: var(--foreground);
+}
+.new-task-button:hover {
+  background: var(--accent);
 }
 .task-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding: 4px;
+  margin: -4px;
+}
+.task-list > p {
+  margin: 6px 7px;
+}
+.task-list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  margin-bottom: 3px;
+}
+.task-list-row:hover,
+.task-list-row.selected {
+  background: var(--accent);
 }
 .task-list-item {
   display: flex;
+  flex: 1;
+  min-width: 0;
   width: 100%;
+  min-height: 36px;
   gap: 9px;
   align-items: center;
   border-radius: 7px;
-  padding: 10px 9px;
-  text-align: left;
-  margin-bottom: 3px;
+  padding: 8px;
+  text-align: start;
 }
 .task-list-item svg {
   width: 15px;
@@ -1614,38 +2124,147 @@ onBeforeUnmount(() => {
   color: var(--analysis-muted);
   font-variant-numeric: tabular-nums;
 }
-.task-list-item:hover,
-.task-list-item.selected {
+.task-list-row:hover .task-run-count,
+.task-list-row:focus-within .task-run-count {
+  opacity: 0;
+}
+.task-row-delete {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--analysis-muted);
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.task-list-row:hover .task-row-delete,
+.task-list-row:focus-within .task-row-delete,
+.task-row-delete:focus-visible {
+  opacity: 1;
+}
+.task-row-delete:hover {
+  background: color-mix(in srgb, var(--destructive) 16%, transparent);
+  color: var(--destructive);
+}
+.task-row-delete svg {
+  width: 14px;
+  height: 14px;
+}
+.task-context-menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 156px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
+}
+.task-context-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  text-align: left;
+  color: var(--foreground);
+  transition: background-color 120ms ease;
+}
+.task-context-menu-item:hover {
   background: var(--accent);
+}
+.task-context-menu-item svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--analysis-muted);
+}
+.task-context-menu-item.danger {
+  color: #f87171;
+}
+.task-context-menu-item.danger svg {
+  color: #f87171;
+}
+.task-context-menu-item.danger:hover {
+  background: rgb(239 68 68 / 0.14);
 }
 .task-list-item.selected {
   color: var(--analysis-blue);
+  font-weight: 600;
 }
-.sidebar-description {
-  color: var(--analysis-muted);
-  line-height: 1.7;
-  font-size: 12px;
-  margin: 0 8px;
+.analysis-sidebar-footer {
+  margin-block-start: auto;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 6px;
+  display: grid;
+  gap: 2px;
 }
-.settings-link {
+.analysis-sidebar-link,
+.analysis-sidebar-icon {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 10px 8px;
-  border-top: 1px solid var(--border);
-  text-align: left;
-  font-size: 12px;
+  min-height: 34px;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  color: var(--foreground);
+  text-align: start;
+  font-size: 0.75rem;
 }
-.settings-link svg {
-  width: 15px;
-  height: 15px;
+.analysis-sidebar-link span,
+.analysis-brand strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.analysis-sidebar-link svg,
+.analysis-sidebar-icon svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.analysis-sidebar-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 2px;
+}
+.analysis-sidebar-icon {
+  justify-content: center;
+  width: 32px;
+}
+.analysis-task-sidebar--collapsed .analysis-brand,
+.analysis-task-sidebar--collapsed .new-task-button,
+.analysis-task-sidebar--collapsed .analysis-sidebar-link {
+  justify-content: center;
+  padding-inline: 0;
+}
+.analysis-task-sidebar--collapsed .analysis-sidebar-controls {
+  grid-template-columns: 1fr;
+}
+.analysis-task-sidebar--collapsed .analysis-sidebar-icon {
+  width: 100%;
+}
+
 .analysis-main {
   min-width: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  scroll-padding-block-start: 46px;
 }
 .analysis-main.conversation-mode {
   overflow: hidden;
@@ -1704,7 +2323,7 @@ onBeforeUnmount(() => {
 }
 .workspace-tool-history time {
   color: var(--analysis-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .analysis-error-text {
@@ -1721,7 +2340,7 @@ onBeforeUnmount(() => {
   padding: 14px 28px;
 }
 .task-header h1 {
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.5;
   font-weight: 600;
   margin: 0;
@@ -1767,7 +2386,7 @@ onBeforeUnmount(() => {
 }
 .task-data-strip p {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .data-actions {
   flex-shrink: 0;
@@ -1775,7 +2394,7 @@ onBeforeUnmount(() => {
 .analysis-muted {
   color: var(--analysis-muted);
   line-height: 1.65;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .analysis-button {
   border: 1px solid var(--border);
@@ -1786,7 +2405,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   background: var(--background);
-  font-size: 12px;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 .analysis-button:hover {
@@ -1812,7 +2431,7 @@ onBeforeUnmount(() => {
 .connection-types button {
   padding: 11px 0;
   color: var(--analysis-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   border-bottom: 2px solid transparent;
 }
 .connection-types button[aria-pressed='true'] {
@@ -1834,9 +2453,15 @@ onBeforeUnmount(() => {
 }
 .workbench-tabs {
   display: flex;
-  gap: 24px;
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 0 18px;
   padding: 0 28px;
   border-bottom: 1px solid var(--border);
+  background: var(--background);
 }
 .workbench-tabs button {
   display: flex;
@@ -1866,7 +2491,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--analysis-muted);
   min-width: 0;
 }
@@ -1880,7 +2505,7 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   width: 100%;
   min-width: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .source-controls {
   display: grid;
@@ -1922,7 +2547,7 @@ onBeforeUnmount(() => {
 }
 .calculation-fields input {
   height: 34px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .filter-details {
   margin-top: 17px;
@@ -1930,7 +2555,7 @@ onBeforeUnmount(() => {
 .filter-details summary {
   cursor: pointer;
   color: var(--analysis-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .filter-fields {
   display: grid;
@@ -1963,12 +2588,12 @@ onBeforeUnmount(() => {
   margin: 0 0 12px;
 }
 .analysis-section-heading h2 {
-  font-size: 16px;
+  font-size: 1rem;
   margin: 0;
   font-weight: 600;
 }
 .analysis-section-heading h3 {
-  font-size: 14px;
+  font-size: 0.875rem;
   margin: 0;
   font-weight: 600;
 }
@@ -1980,7 +2605,7 @@ onBeforeUnmount(() => {
 }
 .formal-answer > h3 {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 0.9375rem;
   margin-block: 20px 12px;
 }
 .formal-answer p {
@@ -2040,7 +2665,7 @@ onBeforeUnmount(() => {
 }
 .segmented button {
   padding: 4px 9px;
-  font-size: 12px;
+  font-size: 0.75rem;
   border-radius: 4px;
   color: var(--analysis-muted);
 }
@@ -2059,7 +2684,7 @@ onBeforeUnmount(() => {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .analysis-table-wrap th,
@@ -2092,7 +2717,7 @@ onBeforeUnmount(() => {
   align-items: center;
   margin-top: 12px;
   color: var(--analysis-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .analysis-notice {
   padding: 11px 12px;
@@ -2101,7 +2726,7 @@ onBeforeUnmount(() => {
   color: var(--foreground);
   background: color-mix(in srgb, var(--analysis-blue) 5%, var(--background));
   line-height: 1.7;
-  font-size: 12px;
+  font-size: 0.75rem;
   margin: 12px 0;
 }
 .analysis-error {
@@ -2137,7 +2762,7 @@ onBeforeUnmount(() => {
 }
 .analysis-empty h1,
 .analysis-empty h2 {
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 600;
   margin: 0;
 }
@@ -2151,7 +2776,7 @@ onBeforeUnmount(() => {
   min-height: 220px;
 }
 .small-empty h2 {
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 .empty-evidence {
   padding-block: 30px;
@@ -2210,7 +2835,7 @@ onBeforeUnmount(() => {
     padding-inline: 8px;
   }
   .analysis-brand {
-    font-size: 16px;
+    font-size: 1rem;
   }
   .source-controls,
   .calculation-fields {
@@ -2221,7 +2846,7 @@ onBeforeUnmount(() => {
     gap: 12px;
   }
   .workbench-tabs {
-    gap: 14px;
+    gap: 0 14px;
   }
   .task-header,
   .workbench-content {

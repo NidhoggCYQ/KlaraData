@@ -43,10 +43,27 @@
           </AlertDescription>
         </Alert>
 
-        <Alert v-else-if="status?.availability.status === 'unavailable'" variant="destructive">
+        <Alert
+          v-else-if="status?.availability.status === 'unavailable'"
+          variant="destructive"
+          data-testid="ocr-status-unavailable"
+        >
           <Icon icon="lucide:circle-alert" class="size-4" />
           <AlertTitle>{{ t('settings.ocr.unavailable') }}</AlertTitle>
-          <AlertDescription>{{ availabilityDescription }}</AlertDescription>
+          <AlertDescription class="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
+            <span>{{ availabilityDescription }}</span>
+            <DcButton
+              variant="outline"
+              size="sm"
+              :disabled="statusLoading"
+              data-testid="ocr-unavailable-refresh"
+              @click="refreshStatus"
+            >
+              <Spinner v-if="statusLoading" class="mr-2 size-4" />
+              <Icon v-else icon="lucide:refresh-cw" class="mr-2 size-4" />
+              {{ t('settings.ocr.refresh') }}
+            </DcButton>
+          </AlertDescription>
         </Alert>
 
         <div
@@ -422,11 +439,6 @@ async function loadSettings(): Promise<void> {
     automaticExtractionEnabled.value = values.ocrAutoExtractForNonVisionModels ?? true
     backend.value = values.ocrBackend ?? 'auto'
     settingsReady.value = true
-    notifyRenderer({
-      kind: 'success',
-      code: 'settings.ocr.loaded',
-      title: t('common.saved')
-    })
   } catch (error) {
     settingsReady.value = false
     console.error('[OcrSettings] Failed to load settings', error)

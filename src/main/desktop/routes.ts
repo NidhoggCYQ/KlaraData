@@ -75,6 +75,7 @@ export function createDesktopRoutes(deps: {
   windowPresenter: IWindowPresenter
   shortcutPresenter: IShortcutPresenter
   browserPresenter: IYoBrowserPresenter
+  isSessionBrowserDisabled?: (sessionId: string) => boolean
   computerUsePreviewPresenter: IComputerUsePreviewPresenter
   desktopSessionBinding: Pick<DesktopSessionBinding, 'getActiveId'>
   tabPresenter: ITabPresenter
@@ -382,6 +383,9 @@ export function createDesktopRoutes(deps: {
       async (rawInput, context) => {
         const input = browserLoadUrlRoute.input.parse(rawInput)
         const caller = requireRendererCaller(context)
+        if (deps.isSessionBrowserDisabled?.(input.sessionId)) {
+          throw new Error('Browser control is disabled for this session.')
+        }
         const browser = browserPresenter as IYoBrowserPresenter & {
           loadUrl(
             sessionId: string,

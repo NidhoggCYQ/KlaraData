@@ -199,6 +199,7 @@ describe('Execution Journal native crash recovery', () => {
           '--reporter=basic'
         ],
         {
+          windowsHide: true,
           cwd: PROJECT_ROOT,
           env: {
             ...process.env,

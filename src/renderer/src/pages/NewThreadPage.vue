@@ -5,161 +5,228 @@
       data-testid="new-thread-page"
       class="relative h-full w-full flex flex-col"
     >
-      <!-- Main content area (centered) -->
-      <div class="flex-1 flex flex-col items-center justify-center px-6">
-        <!-- Logo -->
-        <div class="mb-4">
-          <img src="@/assets/logo-dark.png" class="w-14 h-14" loading="lazy" />
-        </div>
-
-        <!-- Heading -->
-        <h1 class="text-3xl font-semibold text-foreground mb-4">
-          {{ t('chat.newThread.title') }}
-        </h1>
-
-        <!-- Project selector -->
-        <DropdownMenu>
-          <DropdownMenuTrigger as-child>
-            <DcButton
-              variant="ghost"
-              size="sm"
-              data-testid="new-thread-project-trigger"
-              class="h-7 px-2.5 gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-6"
-            >
-              <Icon
-                :icon="selectedProjectIcon"
-                :data-icon="selectedProjectIcon"
-                data-testid="new-thread-project-trigger-icon"
-                class="w-3.5 h-3.5"
-              />
-              <span>{{ selectedProjectName }}</span>
-              <Icon
-                v-if="selectedProjectDirectoryInvalid"
-                icon="lucide:circle-alert"
-                data-testid="new-thread-project-missing-warning"
-                class="w-3.5 h-3.5 text-amber-500"
-                :title="selectedProjectUnavailableTooltip"
-              />
-              <Icon icon="lucide:chevron-down" class="w-3 h-3" />
-            </DcButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="center"
-            class="min-w-[200px] max-h-[min(28rem,calc(var(--reka-dropdown-menu-content-available-height)-0.75rem))] overflow-y-auto"
-          >
-            <DropdownMenuLabel class="text-xs">{{ t('common.project.recent') }}</DropdownMenuLabel>
-            <DropdownMenuItem
-              data-testid="new-thread-clear-project"
-              class="gap-2 text-xs py-1.5 px-2"
-              :disabled="!canClearProjectSelection"
-              @click="clearSelectedProject"
-            >
-              <Icon
-                :icon="chatProjectIcon"
-                :data-icon="chatProjectIcon"
-                data-testid="new-thread-clear-project-icon"
-                class="w-3.5 h-3.5 text-muted-foreground"
-              />
-              <span>{{ t('chat.sidebar.chats') }}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              v-for="project in selectableProjects"
-              :key="project.path"
-              class="gap-2 text-xs py-1.5 px-2"
-              @click="projectStore.selectProject(project.path)"
-            >
-              <Icon
-                :icon="getProjectMenuIcon(project.path)"
-                class="w-3.5 h-3.5 text-muted-foreground"
-              />
-              <div class="flex flex-col min-w-0 flex-1">
-                <span class="truncate">{{ getProjectDisplayName(project) }}</span>
-                <span class="text-[10px] text-muted-foreground truncate">{{ project.path }}</span>
-              </div>
-              <Icon
-                v-if="isSelectedInvalidProjectPath(project.path)"
-                icon="lucide:circle-alert"
-                data-testid="new-thread-project-menu-missing-warning"
-                class="w-3.5 h-3.5 text-amber-500 shrink-0"
-                :title="selectedProjectUnavailableTooltip"
-              />
-            </DropdownMenuItem>
-            <DcDropdownActionItem
-              icon="lucide:folder-open"
-              :label="t('common.project.openFolder')"
-              class="text-xs py-1.5 px-2"
-              @select="handleOpenFolderPicker"
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <!-- Input area -->
-        <div ref="firstChatGuideHostRef" :class="['w-full max-w-4xl flex justify-center']">
-          <ChatInputBox
-            ref="chatInputRef"
-            :class="activeChatGuide?.key === 'first-chat' ? 'relative z-30 rounded-2xl' : ''"
-            v-model="message"
-            :files="attachedFiles"
-            :session-id="acpDraftSessionId"
-            :agent-id="selectedAgent.id"
-            :workspace-path="projectStore.selectedProject?.path ?? null"
-            :is-acp-session="isAcpSelectedAgent"
-            :supports-vision="composerSupportsVision"
-            :editable="!isSubmittingInput"
-            :submit-disabled="isAcpWorkdirUnavailable || isSubmittingInput || isAcpAuthRequired"
-            :is-attachment-preparation-pending="isPreparingAttachments"
-            @update:files="onFilesChange"
-            @pending-skills-change="onPendingSkillsChange"
-            @command-submit="onCommandSubmit"
-            @submit="onSubmit"
-            @switch-vision-model="switchToVisionModel"
-            @toggle-voice-input="onToggleVoiceInput"
-          >
-            <template #toolbar>
-              <ChatInputToolbar
-                :show-voice-input="isVoiceInputEnabled"
-                :is-voice-input-listening="isVoiceInputListening"
-                :is-voice-input-transcribing="isVoiceInputTranscribing"
-                :show-search="isSearchAvailable"
-                :search-enabled="isSearchEnabled"
-                :has-input="hasDraftInput"
-                :send-disabled="
-                  isAcpWorkdirUnavailable ||
-                  isSubmittingInput ||
-                  isAcpAuthRequired ||
-                  !hasDraftInput
-                "
-                :is-preparing-attachments="isPreparingAttachments"
-                @attach="onAttach"
-                @toggle-search="toggleSearch"
-                @voice-input="onToggleVoiceInput"
-                @send="onSubmit"
-                @cancel-preparation="cancelSubmissionPreparation"
-              />
-            </template>
-          </ChatInputBox>
-        </div>
-
-        <div
-          v-if="acpAuthChallenge"
-          class="mt-3 w-full max-w-4xl flex items-center justify-between gap-4 rounded-lg border px-3 py-2"
+      <!-- Top bar matching SemaPath 1:1 -->
+      <header class="flex h-11 shrink-0 items-center justify-between px-4 window-drag-region">
+        <button
+          type="button"
+          class="window-no-drag-region inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+          @click="sidepanelStore.toggleWorkspace(null)"
         >
-          <div class="min-w-0">
-            <div class="text-sm font-medium">
-              {{ t('settings.acp.auth.requiredTitle', { name: acpAuthChallenge.agentName }) }}
-            </div>
-            <div class="text-xs text-muted-foreground">
-              {{ t('settings.acp.auth.requiredDescription') }}
-            </div>
+          <Icon :icon="selectedProjectIcon" class="size-3.5 shrink-0" />
+          <span class="truncate">{{ selectedProjectName }}</span>
+          <Icon icon="lucide:chevron-right" class="size-3 shrink-0 opacity-60" />
+        </button>
+
+        <DcButton
+          data-testid="new-thread-sidepanel-toggle"
+          variant="ghost"
+          size="icon-sm"
+          icon="lucide:panel-right"
+          :label="t('chat.workspace.title')"
+          :tooltip="t('chat.workspace.title')"
+          class="window-no-drag-region h-7 w-7 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="sidepanelStore.toggleWorkspace(null)"
+        />
+      </header>
+
+      <!-- Main content area (centered, 1:1 SemaPath) -->
+      <div class="flex flex-1 flex-col items-center justify-between px-6 pt-16 pb-6">
+        <div class="flex flex-1 flex-col items-center justify-center text-center">
+          <div class="mb-4">
+            <SemaPathMark size="lg" />
           </div>
-          <DcButton size="sm" class="shrink-0" @click="acpAuthDialogOpen = true">
-            {{ t('settings.mcp.authenticate') }}
-          </DcButton>
+
+          <h1 class="text-[26px] font-semibold tracking-tight text-foreground">
+            {{ t('chat.newThread.title') }}
+          </h1>
+          <p class="mt-2.5 text-[13px] text-muted-foreground">
+            {{ t('chat.newThread.subtitle') }}
+          </p>
         </div>
 
-        <!-- Status bar -->
-        <ChatStatusBar ref="chatStatusBarRef" :acp-draft-session-id="acpDraftSessionId" />
+        <!-- Bottom centered composer stack -->
+        <div class="w-full max-w-[720px] shrink-0">
+          <!-- Folder selector pill anchored directly above composer left -->
+          <div class="mb-2 flex items-center justify-between px-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <DcButton
+                  variant="ghost"
+                  size="sm"
+                  data-testid="new-thread-project-trigger"
+                  class="h-7 gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                >
+                  <Icon
+                    :icon="selectedProjectIcon"
+                    :data-icon="selectedProjectIcon"
+                    data-testid="new-thread-project-trigger-icon"
+                    class="h-3.5 w-3.5"
+                  />
+                  <span>{{ t('analysis.currentFolder') }}</span>
+                  <span class="font-medium text-foreground/90">{{ selectedProjectName }}</span>
+                  <Icon
+                    v-if="selectedProjectDirectoryInvalid"
+                    icon="lucide:circle-alert"
+                    data-testid="new-thread-project-missing-warning"
+                    class="h-3.5 w-3.5 text-amber-500"
+                    :title="selectedProjectUnavailableTooltip"
+                  />
+                  <Icon icon="lucide:chevron-down" class="h-3 w-3 opacity-70" />
+                </DcButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                class="min-w-[220px] max-h-[min(28rem,calc(var(--reka-dropdown-menu-content-available-height)-0.75rem))] overflow-y-auto"
+              >
+                <DropdownMenuLabel class="text-xs">{{
+                  t('common.project.recent')
+                }}</DropdownMenuLabel>
+                <DropdownMenuItem
+                  data-testid="new-thread-clear-project"
+                  class="gap-2 py-1.5 px-2 text-xs"
+                  :disabled="!canClearProjectSelection"
+                  @click="clearSelectedProject"
+                >
+                  <Icon
+                    :icon="chatProjectIcon"
+                    :data-icon="chatProjectIcon"
+                    data-testid="new-thread-clear-project-icon"
+                    class="h-3.5 w-3.5 text-muted-foreground"
+                  />
+                  <span>{{ t('chat.sidebar.chats') }}</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  v-for="project in selectableProjects"
+                  :key="project.path"
+                  class="gap-2 py-1.5 px-2 text-xs"
+                  @click="projectStore.selectProject(project.path)"
+                >
+                  <Icon
+                    :icon="getProjectMenuIcon(project.path)"
+                    class="h-3.5 w-3.5 text-muted-foreground"
+                  />
+                  <div class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate">{{ getProjectDisplayName(project) }}</span>
+                    <span class="truncate text-[10px] text-muted-foreground">{{
+                      project.path
+                    }}</span>
+                  </div>
+                  <Icon
+                    v-if="isSelectedInvalidProjectPath(project.path)"
+                    icon="lucide:circle-alert"
+                    data-testid="new-thread-project-menu-missing-warning"
+                    class="h-3.5 w-3.5 shrink-0 text-amber-500"
+                    :title="selectedProjectUnavailableTooltip"
+                  />
+                </DropdownMenuItem>
+                <DcDropdownActionItem
+                  icon="lucide:folder-open"
+                  :label="t('common.project.openFolder')"
+                  class="py-1.5 px-2 text-xs"
+                  @select="handleOpenFolderPicker"
+                />
+                <DropdownMenuSeparator />
+                <DcDropdownActionItem
+                  icon="lucide:chart-no-axes-combined"
+                  :label="t('analysis.title')"
+                  class="py-1.5 px-2 text-xs"
+                  @select="router.push({ name: 'analysis' })"
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <!-- Input area -->
+          <div ref="firstChatGuideHostRef" class="flex w-full justify-center">
+            <ChatInputBox
+              ref="chatInputRef"
+              max-width-class="max-w-none"
+              :class="activeChatGuide?.key === 'first-chat' ? 'relative z-30 rounded-2xl' : ''"
+              v-model="message"
+              :files="attachedFiles"
+              :session-id="acpDraftSessionId"
+              :agent-id="selectedAgent.id"
+              :workspace-path="projectStore.selectedProject?.path ?? null"
+              :is-acp-session="isAcpSelectedAgent"
+              :supports-vision="composerSupportsVision"
+              :editable="!isSubmittingInput"
+              :submit-disabled="isAcpWorkdirUnavailable || isSubmittingInput || isAcpAuthRequired"
+              :is-attachment-preparation-pending="isPreparingAttachments"
+              @update:files="onFilesChange"
+              @pending-skills-change="onPendingSkillsChange"
+              @command-submit="onCommandSubmit"
+              @submit="onSubmit"
+              @switch-vision-model="switchToVisionModel"
+              @toggle-voice-input="onToggleVoiceInput"
+            >
+              <template #toolbar>
+                <ChatInputToolbar
+                  :show-voice-input="isVoiceInputEnabled"
+                  :is-voice-input-listening="isVoiceInputListening"
+                  :is-voice-input-transcribing="isVoiceInputTranscribing"
+                  :show-search="isSearchAvailable"
+                  :search-enabled="isSearchEnabled"
+                  :has-input="hasDraftInput"
+                  :send-disabled="
+                    isAcpWorkdirUnavailable ||
+                    isSubmittingInput ||
+                    isAcpAuthRequired ||
+                    !hasDraftInput
+                  "
+                  :is-preparing-attachments="isPreparingAttachments"
+                  @attach="onAttach"
+                  @toggle-search="toggleSearch"
+                  @voice-input="onToggleVoiceInput"
+                  @send="onSubmit"
+                  @cancel-preparation="cancelSubmissionPreparation"
+                >
+                  <template #left-extra>
+                    <div class="min-w-0 flex-1">
+                      <ChatStatusBar
+                        ref="chatStatusBarRef"
+                        max-width-class="max-w-none"
+                        compact
+                        :acp-draft-session-id="acpDraftSessionId"
+                      />
+                    </div>
+                  </template>
+                </ChatInputToolbar>
+              </template>
+            </ChatInputBox>
+          </div>
+
+          <div
+            v-if="acpAuthChallenge"
+            class="mt-3 flex w-full items-center justify-between gap-4 rounded-lg border px-3 py-2"
+          >
+            <div class="min-w-0">
+              <div class="text-sm font-medium">
+                {{ t('settings.acp.auth.requiredTitle', { name: acpAuthChallenge.agentName }) }}
+              </div>
+              <div class="text-xs text-muted-foreground">
+                {{ t('settings.acp.auth.requiredDescription') }}
+              </div>
+            </div>
+            <DcButton size="sm" class="shrink-0" @click="acpAuthDialogOpen = true">
+              {{ t('settings.mcp.authenticate') }}
+            </DcButton>
+          </div>
+
+          <!-- Footer hint directly below composer -->
+          <div
+            class="mt-3 flex items-center justify-center gap-2 text-center text-xs text-muted-foreground/75"
+          >
+            <span>{{ t('chat.newThread.footerHint') }}</span>
+            <button
+              type="button"
+              class="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              @click="router.push({ name: 'analysis' })"
+            >
+              {{ t('analysis.connect') }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <GuidedOnboardingOverlay
@@ -214,6 +281,7 @@ import { Icon } from '@iconify/vue'
 import ChatInputBox from '@/components/chat/ChatInputBox.vue'
 import ChatInputToolbar from '@/components/chat/ChatInputToolbar.vue'
 import ChatStatusBar from '@/components/chat/ChatStatusBar.vue'
+import SemaPathMark from '@/components/icons/SemaPathMark.vue'
 import AcpAuthDialog from '@/components/acp/AcpAuthDialog.vue'
 import {
   openChatStatusBarModelPicker,
@@ -223,6 +291,7 @@ import {
 import { notifyRenderer } from '@renderer-notifications/rendererNotificationPort'
 import { useProjectStore } from '@/stores/ui/project'
 import { useSessionStore } from '@/stores/ui/session'
+import { useSidepanelStore } from '@/stores/ui/sidepanel'
 import { useAgentStore } from '@/stores/ui/agent'
 import { useModelStore } from '@/stores/modelStore'
 import { useDraftStore, type StartDeeplinkPayload } from '@/stores/ui/draft'
@@ -261,6 +330,7 @@ import { cancelChatInputHeroFlight, prepareChatInputHeroFlight } from '@/lib/cha
 
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
+const sidepanelStore = useSidepanelStore()
 const agentStore = useAgentStore()
 const modelStore = useModelStore()
 const draftStore = useDraftStore()

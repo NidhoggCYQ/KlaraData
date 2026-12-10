@@ -1,4 +1,24 @@
-import { ReportCreateSchema, ReportRecordSchema } from '../../analysisReport'
+import {
+  ReportCreateSchema,
+  ReportContentsSchema,
+  ReportExportKindSchema,
+  ReportRecordSchema
+} from '../../analysisReport'
+import { AnalysisArtifactPageSchema, AnalysisArtifactQuerySchema } from '../../analysisArtifacts'
+import { AnalysisBackupOutcomeSchema } from '../../analysisBackup'
+import { BusinessGraphChangeSchema, BusinessPngSchema } from '../../analysisBusinessGraph'
+import { MetricRunInputSchema, MetricSaveSchema } from '../../analysisMetric'
+import {
+  AnalysisCheckScheduleInputSchema,
+  AnalysisCheckStatsSchema,
+  AnalysisCheckStatusSchema
+} from '../../analysisTaskCheck'
+import {
+  AnalysisMaterialPreviewSchema,
+  AnalysisMaterialSearchQuerySchema,
+  AnalysisMaterialSearchResultSchema
+} from '../../analysisMaterial'
+import { AnalysisFileJobSchema, AnalysisFileJobLogSchema } from '../../analysisFileExecution'
 import { z } from 'zod'
 import { AnalysisWorkspaceEntrySchema, AnalysisToolRecordSchema } from '../../analysisWorkspace'
 import { RetrievalTargetsSchema } from '../../analysisAcquisition'
@@ -77,9 +97,14 @@ export const analysisRenameRoute = defineRouteContract({
   input: taskInput.extend({ title: z.string().trim().min(1).max(120) }),
   output: result(AnalysisTaskSchema)
 })
+export const analysisDeleteRoute = defineRouteContract({
+  name: 'analysis.tasks.delete',
+  input: taskInput,
+  output: result(z.boolean())
+})
 export const analysisPickRoute = defineRouteContract({
   name: 'analysis.sources.pick',
-  input: taskInput,
+  input: taskInput.extend({ sourceId: id.optional() }),
   output: result(AnalysisTaskSchema)
 })
 export const analysisRemoveRoute = defineRouteContract({
@@ -101,6 +126,26 @@ export const analysisPreviewRoute = defineRouteContract({
     page: z.number().int().min(1).max(2000)
   }),
   output: result(AnalysisPreviewSchema)
+})
+export const analysisGraphSaveRoute = defineRouteContract({
+  name: 'analysis.graph.save',
+  input: taskInput.extend({ graph: BusinessGraphChangeSchema }),
+  output: result(AnalysisTaskSchema)
+})
+export const analysisGraphPngRoute = defineRouteContract({
+  name: 'analysis.graph.png',
+  input: taskInput.extend({ payload: BusinessPngSchema }),
+  output: result(z.boolean())
+})
+export const analysisMetricSaveRoute = defineRouteContract({
+  name: 'analysis.metrics.save',
+  input: taskInput.extend({ metric: MetricSaveSchema }),
+  output: result(AnalysisTaskSchema)
+})
+export const analysisMetricRunRoute = defineRouteContract({
+  name: 'analysis.metrics.run',
+  input: taskInput.extend({ metric: MetricRunInputSchema }),
+  output: result(AnalysisTaskSchema)
 })
 export const analysisRunRoute = defineRouteContract({
   name: 'analysis.calculate',
@@ -142,10 +187,105 @@ export const analysisPublishTurnRoute = defineRouteContract({
   input: taskInput.extend({ turnId: id, candidateHash: z.string().length(64) }),
   output: result(AnalysisTaskSchema)
 })
+export const analysisBackupExportRoute = defineRouteContract({
+  name: 'analysis.backup.export',
+  input: z.object({}),
+  output: AnalysisBackupOutcomeSchema
+})
+export const analysisBackupRestoreRoute = defineRouteContract({
+  name: 'analysis.backup.restore',
+  input: z.object({}),
+  output: AnalysisBackupOutcomeSchema
+})
+export const analysisCheckStatusRoute = defineRouteContract({
+  name: 'analysis.checks.status',
+  input: taskInput,
+  output: result(AnalysisCheckStatusSchema)
+})
+export const analysisCheckStatsRoute = defineRouteContract({
+  name: 'analysis.checks.stats',
+  input: z.object({}),
+  output: result(AnalysisCheckStatsSchema)
+})
+export const analysisCheckSaveRoute = defineRouteContract({
+  name: 'analysis.checks.save',
+  input: taskInput.extend({ schedule: AnalysisCheckScheduleInputSchema }),
+  output: result(AnalysisCheckStatusSchema)
+})
+export const analysisCheckToggleRoute = defineRouteContract({
+  name: 'analysis.checks.toggle',
+  input: taskInput.extend({ enabled: z.boolean() }),
+  output: result(AnalysisCheckStatusSchema)
+})
+export const analysisCheckRemoveRoute = defineRouteContract({
+  name: 'analysis.checks.remove',
+  input: taskInput,
+  output: result(AnalysisCheckStatusSchema)
+})
+export const analysisCheckRunRoute = defineRouteContract({
+  name: 'analysis.checks.run',
+  input: taskInput,
+  output: result(AnalysisCheckStatusSchema)
+})
+export const analysisCheckCancelRoute = defineRouteContract({
+  name: 'analysis.checks.cancel',
+  input: taskInput.extend({ runId: id }),
+  output: result(z.boolean())
+})
+export const analysisMaterialPickRoute = defineRouteContract({
+  name: 'analysis.materials.pick',
+  input: taskInput,
+  output: result(AnalysisTaskSchema)
+})
+export const analysisMaterialPreviewRoute = defineRouteContract({
+  name: 'analysis.materials.preview',
+  input: taskInput.extend({ id }),
+  output: result(AnalysisMaterialPreviewSchema)
+})
+export const analysisMaterialSaveRoute = defineRouteContract({
+  name: 'analysis.materials.save',
+  input: taskInput.extend({ id }),
+  output: result(z.string().nullable())
+})
+export const analysisMaterialRemoveRoute = defineRouteContract({
+  name: 'analysis.materials.remove',
+  input: taskInput.extend({ id }),
+  output: result(AnalysisTaskSchema)
+})
+export const analysisMaterialSearchRoute = defineRouteContract({
+  name: 'analysis.materials.search',
+  input: taskInput.extend(AnalysisMaterialSearchQuerySchema.shape),
+  output: result(AnalysisMaterialSearchResultSchema)
+})
+export const analysisFileJobsListRoute = defineRouteContract({
+  name: 'analysis.fileJobs.list',
+  input: taskInput,
+  output: result(z.array(AnalysisFileJobSchema))
+})
+export const analysisFileJobLogRoute = defineRouteContract({
+  name: 'analysis.fileJobs.log',
+  input: taskInput.extend({ jobId: id, from: z.number().int().nonnegative() }),
+  output: result(AnalysisFileJobLogSchema)
+})
+export const analysisFileJobCancelRoute = defineRouteContract({
+  name: 'analysis.fileJobs.cancel',
+  input: taskInput.extend({ jobId: id }),
+  output: result(z.boolean())
+})
+export const analysisArtifactsListRoute = defineRouteContract({
+  name: 'analysis.artifacts.list',
+  input: AnalysisArtifactQuerySchema,
+  output: result(AnalysisArtifactPageSchema)
+})
 export const analysisReportsListRoute = defineRouteContract({
   name: 'analysis.reports.list',
   input: taskInput,
   output: result(z.array(ReportRecordSchema))
+})
+export const analysisReportsContentsRoute = defineRouteContract({
+  name: 'analysis.reports.contents',
+  input: taskInput.extend({ reportId: id }),
+  output: result(ReportContentsSchema)
 })
 export const analysisReportsCreateRoute = defineRouteContract({
   name: 'analysis.reports.create',
@@ -164,7 +304,7 @@ export const analysisReportsCancelRoute = defineRouteContract({
 })
 export const analysisReportsSaveRoute = defineRouteContract({
   name: 'analysis.reports.save',
-  input: taskInput.extend({ reportId: id, kind: z.enum(['pdf', 'evidence']) }),
+  input: taskInput.extend({ reportId: id, kind: ReportExportKindSchema }),
   output: result(z.string().nullable())
 })
 export const analysisReportsOpenRoute = defineRouteContract({
@@ -188,7 +328,26 @@ export const analysisRoutes = [
   analysisDataTargetsRoute,
   ...analysisPowerBiRoutes,
   ...analysisDataRoutes,
+  analysisBackupExportRoute,
+  analysisBackupRestoreRoute,
+  analysisCheckStatusRoute,
+  analysisCheckStatsRoute,
+  analysisCheckSaveRoute,
+  analysisCheckToggleRoute,
+  analysisCheckRemoveRoute,
+  analysisCheckRunRoute,
+  analysisCheckCancelRoute,
+  analysisMaterialPickRoute,
+  analysisMaterialPreviewRoute,
+  analysisMaterialSaveRoute,
+  analysisMaterialRemoveRoute,
+  analysisMaterialSearchRoute,
+  analysisFileJobsListRoute,
+  analysisFileJobLogRoute,
+  analysisFileJobCancelRoute,
+  analysisArtifactsListRoute,
   analysisReportsListRoute,
+  analysisReportsContentsRoute,
   analysisReportsCreateRoute,
   analysisReportsRetryRoute,
   analysisReportsCancelRoute,
@@ -204,10 +363,15 @@ export const analysisRoutes = [
   analysisCreateRoute,
   analysisGetRoute,
   analysisRenameRoute,
+  analysisDeleteRoute,
   analysisPickRoute,
   analysisRemoveRoute,
   analysisRefreshRoute,
   analysisPreviewRoute,
+  analysisGraphSaveRoute,
+  analysisGraphPngRoute,
+  analysisMetricSaveRoute,
+  analysisMetricRunRoute,
   analysisRunRoute,
   analysisPublishRoute
 ] as const
@@ -222,7 +386,26 @@ export const ANALYSIS_ROUTE_CATALOG = {
   [analysisDataTargetsRoute.name]: analysisDataTargetsRoute,
   ...ANALYSIS_POWERBI_ROUTE_CATALOG,
   ...ANALYSIS_DATA_ROUTE_CATALOG,
+  [analysisBackupExportRoute.name]: analysisBackupExportRoute,
+  [analysisBackupRestoreRoute.name]: analysisBackupRestoreRoute,
+  [analysisCheckStatusRoute.name]: analysisCheckStatusRoute,
+  [analysisCheckStatsRoute.name]: analysisCheckStatsRoute,
+  [analysisCheckSaveRoute.name]: analysisCheckSaveRoute,
+  [analysisCheckToggleRoute.name]: analysisCheckToggleRoute,
+  [analysisCheckRemoveRoute.name]: analysisCheckRemoveRoute,
+  [analysisCheckRunRoute.name]: analysisCheckRunRoute,
+  [analysisCheckCancelRoute.name]: analysisCheckCancelRoute,
+  [analysisMaterialPickRoute.name]: analysisMaterialPickRoute,
+  [analysisMaterialPreviewRoute.name]: analysisMaterialPreviewRoute,
+  [analysisMaterialSaveRoute.name]: analysisMaterialSaveRoute,
+  [analysisMaterialRemoveRoute.name]: analysisMaterialRemoveRoute,
+  [analysisMaterialSearchRoute.name]: analysisMaterialSearchRoute,
+  [analysisFileJobsListRoute.name]: analysisFileJobsListRoute,
+  [analysisFileJobLogRoute.name]: analysisFileJobLogRoute,
+  [analysisFileJobCancelRoute.name]: analysisFileJobCancelRoute,
+  [analysisArtifactsListRoute.name]: analysisArtifactsListRoute,
   [analysisReportsListRoute.name]: analysisReportsListRoute,
+  [analysisReportsContentsRoute.name]: analysisReportsContentsRoute,
   [analysisReportsCreateRoute.name]: analysisReportsCreateRoute,
   [analysisReportsRetryRoute.name]: analysisReportsRetryRoute,
   [analysisReportsCancelRoute.name]: analysisReportsCancelRoute,
@@ -238,10 +421,15 @@ export const ANALYSIS_ROUTE_CATALOG = {
   [analysisCreateRoute.name]: analysisCreateRoute,
   [analysisGetRoute.name]: analysisGetRoute,
   [analysisRenameRoute.name]: analysisRenameRoute,
+  [analysisDeleteRoute.name]: analysisDeleteRoute,
   [analysisPickRoute.name]: analysisPickRoute,
   [analysisRemoveRoute.name]: analysisRemoveRoute,
   [analysisRefreshRoute.name]: analysisRefreshRoute,
   [analysisPreviewRoute.name]: analysisPreviewRoute,
+  [analysisGraphSaveRoute.name]: analysisGraphSaveRoute,
+  [analysisGraphPngRoute.name]: analysisGraphPngRoute,
+  [analysisMetricSaveRoute.name]: analysisMetricSaveRoute,
+  [analysisMetricRunRoute.name]: analysisMetricRunRoute,
   [analysisRunRoute.name]: analysisRunRoute,
   [analysisPublishRoute.name]: analysisPublishRoute
 }

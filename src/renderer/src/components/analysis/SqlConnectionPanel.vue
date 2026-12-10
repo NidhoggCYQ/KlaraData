@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Button } from '@shadcn/components/ui/button'
 import { createAnalysisClient } from '@api/AnalysisClient'
 import { AnalysisErrorCodes, type AnalysisTask } from '@shared/analysis'
-import type { SqlConnection, SqlConnectionInput } from '@shared/analysisData'
+import type { SqlConnection, SqlConnectionInput, SqlDialect } from '@shared/analysisData'
 const props = defineProps<{ task: AnalysisTask; globalBusy: boolean }>()
 const emit = defineEmits<{ updated: [task: AnalysisTask]; busy: [value: boolean] }>()
 const { t } = useI18n()
@@ -12,10 +12,12 @@ const client = createAnalysisClient()
 const connections = ref<SqlConnection[]>([])
 const selected = ref('')
 const defaults = () => ({
+  dialect: 'mysql' as SqlDialect,
   name: '',
   host: '127.0.0.1',
   port: 3306,
   database: '',
+  schema: 'public',
   user: '',
   password: '',
   tls: true
@@ -54,12 +56,20 @@ function report(cause: unknown) {
       : 'STORAGE_ERROR'
   error.value = t('analysis.errors.' + code)
 }
+function onDialectChange(next: SqlDialect) {
+  form.dialect = next
+  if (next === 'postgres' && form.port === 3306) form.port = 5432
+  else if (next === 'mysql' && form.port === 5432) form.port = 3306
+}
 function config(): SqlConnectionInput {
+  const isPg = form.dialect === 'postgres'
   return {
+    ...(isPg ? { dialect: 'postgres' as const } : { dialect: 'mysql' as const }),
     name: form.name,
     host: form.host,
     port: form.port,
     database: form.database,
+    ...(isPg ? { schema: form.schema.trim() || 'public' } : {}),
     user: form.user,
     tls: form.tls,
     ...(selected.value ? { id: selected.value } : {}),
@@ -69,7 +79,18 @@ function config(): SqlConnectionInput {
 function choose(id: string) {
   selected.value = id
   const saved = connections.value.find((c) => c.id === id)
-  Object.assign(form, saved ? { ...saved, password: '' } : defaults())
+  Object.assign(
+    form,
+    saved
+      ? {
+          ...defaults(),
+          ...saved,
+          dialect: saved.dialect ?? 'mysql',
+          schema: saved.schema ?? 'public',
+          password: ''
+        }
+      : defaults()
+  )
   passwordTouched.value = false
   tables.value = []
   table.value = ''
@@ -147,11 +168,15 @@ function schema() {
 }
 function selectTable() {
   preview.value = null
+  const isPg = form.dialect === 'postgres'
   const quote = (v: string) =>
-    String.fromCharCode(96) +
-    v.replaceAll(String.fromCharCode(96), String.fromCharCode(96, 96)) +
-    String.fromCharCode(96)
-  query.value = 'SELECT * FROM ' + quote(form.database) + '.' + quote(table.value)
+    isPg
+      ? '"' + v.replaceAll('"', '""') + '"'
+      : String.fromCharCode(96) +
+        v.replaceAll(String.fromCharCode(96), String.fromCharCode(96, 96)) +
+        String.fromCharCode(96)
+  const qualifier = isPg ? form.schema.trim() || 'public' : form.database
+  query.value = 'SELECT * FROM ' + quote(qualifier) + '.' + quote(table.value)
   title.value = table.value
 }
 function showPreview() {
@@ -214,11 +239,24 @@ onBeforeUnmount(() => {
       >
         <option value="">{{ t('analysis.data.newConnection') }}</option>
         <option v-for="connection in connections" :key="connection.id" :value="connection.id">
+          {{ (connection.dialect ?? 'mysql') === 'postgres' ? 'PostgreSQL' : 'MySQL' }} ·
           {{ connection.name }} · {{ connection.database }}
         </option>
       </select>
     </label>
     <form class="connection-fields" @submit.prevent="save">
+      <label
+        >{{ t('analysis.data.engine')
+        }}<select
+          :value="form.dialect"
+          data-testid="sql-dialect"
+          :disabled="disabled"
+          @change="onDialectChange(($event.target as HTMLSelectElement).value as SqlDialect)"
+        >
+          <option value="mysql">MySQL</option>
+          <option value="postgres">PostgreSQL</option>
+        </select></label
+      >
       <label
         >{{ t('analysis.data.name')
         }}<input
@@ -256,6 +294,15 @@ onBeforeUnmount(() => {
           maxlength="100"
           :disabled="disabled"
           required
+      /></label>
+      <label v-if="form.dialect === 'postgres'"
+        >{{ t('analysis.data.schema')
+        }}<input
+          v-model="form.schema"
+          data-testid="sql-schema"
+          maxlength="100"
+          placeholder="public"
+          :disabled="disabled"
       /></label>
       <label
         >{{ t('analysis.data.user')

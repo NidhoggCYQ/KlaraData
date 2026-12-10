@@ -67,7 +67,9 @@ const nullableId = z.string().max(200).nullable()
 export const TaskPanelStateSchema = z
   .object({
     version: z.literal(1).default(1),
-    tab: z.enum(['conversation', 'analysis', 'evidence', 'files', 'reports']).default('analysis'),
+    tab: z
+      .enum(['conversation', 'analysis', 'metrics', 'map', 'evidence', 'files', 'reports'])
+      .default('analysis'),
     mode: z.enum(['natural', 'manual']).default('natural'),
     connector: z.enum(['excel', 'file', 'sql', 'localPbi', 'cloudPbi']).default('excel'),
     connectionsOpen: z.boolean().default(false),

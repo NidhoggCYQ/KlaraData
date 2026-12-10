@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,8 @@ import { automaticSql, automaticDax } from '@/analysis/retrieval/queryScope'
 import { ConnectedDataGateway, structureHash } from '@/analysis/retrieval/gateway'
 import { NaturalAnalyzer } from '@/analysis/naturalAnalyzer'
 import { AnalysisService } from '@/analysis/service'
+import { AnalysisTasksTable } from '@/analysis/data/analysisTasks'
+import { AnalysisToolOperationsTable } from '@/analysis/data/analysisWorkspace'
 import { AnalysisError } from '@/analysis/errors'
 import { freezeReportAnswer, validateReportSnapshot } from '@/analysis/reports/snapshot'
 import { buildReportDocument } from '@/analysis/reports/document'
@@ -133,10 +136,13 @@ describe('Automatic query structure boundaries', () => {
 })
 
 let directory: string
+let database: DatabaseSync
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'semapath-retrieval-'))
+  database = new DatabaseSync(':memory:')
 })
 afterEach(async () => {
+  database.close()
   if (path.dirname(path.resolve(directory)) !== path.resolve(tmpdir()))
     throw new Error('Unsafe cleanup')
   await rm(directory, { recursive: true, force: true })
@@ -175,19 +181,30 @@ function fixture(
     repeatFetch?: boolean
   } = {}
 ) {
-  const rows = new Map<string, string>(),
-    state = { failSave: false },
-    prompts: string[] = []
+  const prompts: string[] = []
   const db = {
-    prepare: (statement: string) => ({
-      get: (id: string) => (rows.has(id) ? { task_json: rows.get(id) } : undefined),
-      run: (...args: unknown[]) => {
-        if (!statement.startsWith('INSERT')) throw new Error('Unexpected SQL')
-        if (state.failSave) throw new Error('Synthetic disk failure')
-        rows.set(String(args[0]), String(args[6]))
+    prepare: database.prepare.bind(database),
+    exec: database.exec.bind(database),
+    transaction: (save: () => unknown) => () => {
+      database.exec('BEGIN')
+      try {
+        const result = save()
+        database.exec('COMMIT')
+        return result
+      } catch (error) {
+        database.exec('ROLLBACK')
+        throw error
       }
-    })
+    }
   }
+  new AnalysisTasksTable(db as never).createTable()
+  const operations = new AnalysisToolOperationsTable(db as never)
+  operations.createTable()
+  const rejectTaskWrites = () =>
+    database.exec(`
+    CREATE TEMP TRIGGER fail_task_save BEFORE INSERT ON replica_analysis_tasks
+    BEGIN SELECT RAISE(ABORT, 'Synthetic disk failure'); END
+  `)
   const generate = vi.fn(async (_model: AnalysisModel, prompt: string, signal: AbortSignal) => {
     prompts.push(prompt)
     if (prompt.includes('REMOTE_CATALOG_DATA\n')) {
@@ -287,7 +304,7 @@ function fixture(
     retrieval: { targetIds: ['mysql:fixture'], sourceIds: [], transport: 'rest' },
     newRoot: true
   }
-  return { service, analyzer, task, ask, rows, state, prompts, query, seal }
+  return { service, analyzer, task, ask, operations, rejectTaskWrites, prompts, query, seal }
 }
 async function snapshotFiles(taskId: string) {
   return readdir(path.join(directory, taskId)).catch((error) => {
@@ -310,6 +327,8 @@ describe('Question acquisition, atomic persistence and frozen evidence', () => {
       structureSha256: structureHash(tables)
     })
     expect(updated.turns[0].retrieval?.steps).toHaveLength(1)
+    expect(f.operations.get(f.ask.requestId)?.state).toBe('succeeded')
+    expect(await f.service.ask(f.task.id, f.ask, 7)).toEqual(updated)
     expect(f.seal).toHaveBeenCalledOnce()
     const turn = updated.turns[0],
       published = await f.service.publishTurn(updated.id, turn.id, turn.answer.candidateHash)
@@ -370,15 +389,19 @@ describe('Question acquisition, atomic persistence and frozen evidence', () => {
       const oldFile = path.join(directory, 'existing.csv')
       await writeFile(oldFile, 'Customer,Amount\n001,20\n')
       const before = await f.service.addSources(f.task.id, [oldFile])
-      f.state.failSave = failure === 'save failure'
+      if (failure === 'save failure') f.rejectTaskWrites()
       const pending = f.service.ask(f.task.id, f.ask, 7),
         assertion = expect(pending).rejects.toThrow()
       if (failure === 'cancel') {
         await vi.waitFor(() => expect(f.analyzer.status(f.task.id)?.stage).toBe('reviewing'))
-        expect(f.analyzer.cancel(f.task.id, f.ask.requestId, 8)).toBe(false)
-        expect(f.analyzer.cancel(f.task.id, f.ask.requestId, 7)).toBe(true)
+        expect(f.service.cancel(f.task.id, f.ask.requestId, 8)).toBe(false)
+        expect(f.service.cancel(f.task.id, f.ask.requestId, 7)).toBe(true)
+        expect(f.operations.get(f.ask.requestId)?.state).toBe('cancelled')
       }
       await assertion
+      expect(f.operations.get(f.ask.requestId)?.state).toBe(
+        failure === 'cancel' ? 'cancelled' : 'failed'
+      )
       expect(f.service.get(f.task.id).sources).toEqual(before.sources)
       expect(f.service.get(f.task.id).turns).toEqual([])
       expect(await snapshotFiles(f.task.id)).toEqual([])

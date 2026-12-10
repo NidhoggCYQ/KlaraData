@@ -16,9 +16,11 @@ const { t } = useI18n()
             ? 'analysis.pbi.snapshot'
             : origin.kind === 'mysql'
               ? 'analysis.data.mysqlSnapshot'
-              : origin.kind === 'file_execution'
-                ? 'analysis.fileExecution.snapshot'
-                : 'analysis.data.joinSnapshot'
+              : origin.kind === 'postgres'
+                ? 'analysis.data.postgresSnapshot'
+                : origin.kind === 'file_execution'
+                  ? 'analysis.fileExecution.snapshot'
+                  : 'analysis.data.joinSnapshot'
         )
       }}
     </h3>
@@ -28,7 +30,9 @@ const { t } = useI18n()
     </p>
     <p class="muted">{{ t('analysis.data.frozenHint') }}</p>
     <AcquisitionOrigin v-if="origin.acquisition" :origin="origin.acquisition" />
-    <template v-if="origin.kind === 'mysql' || origin.kind === 'powerbi'">
+    <template
+      v-if="origin.kind === 'mysql' || origin.kind === 'postgres' || origin.kind === 'powerbi'"
+    >
       <p>{{ origin.connectionName }} · {{ origin.database }}</p>
       <PowerBiOrigin v-if="origin.powerBi" :origin="origin.powerBi" />
       <p v-else class="muted">{{ t('analysis.data.rowOrdinalHint') }}</p>
@@ -75,7 +79,7 @@ const { t } = useI18n()
           <PowerBiOrigin v-if="parent.powerBi" :origin="parent.powerBi" />
           <AcquisitionOrigin v-if="parent.acquisition" :origin="parent.acquisition" />
           <FileExecutionOrigin v-if="parent.fileExecution" :execution="parent.fileExecution" />
-          <p v-if="parent.kind === 'mysql'" class="muted">
+          <p v-if="parent.kind === 'mysql' || parent.kind === 'postgres'" class="muted">
             {{ t('analysis.data.rowOrdinalHint') }}
           </p>
           <p v-for="column in parent.types" :key="column.column">

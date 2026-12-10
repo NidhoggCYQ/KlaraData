@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="kd-bg" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E222A" />
+      <stop offset="100%" stop-color="#0B0C0F" />
+    </linearGradient>
+    <linearGradient id="kd-stem" x1="14" y1="12" x2="14" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D7E0EC" />
+    </linearGradient>
+    <linearGradient id="kd-arm" x1="20" y1="13" x2="33" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F1F5F9" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <radialGradient id="kd-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(32.8 12.6) rotate(90) scale(11.5)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="11.5" fill="url(#kd-bg)" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.2" />
+  <circle cx="32.8" cy="12.6" r="11.5" fill="url(#kd-glow)" />
+  <path d="M14.6 12.6V35.4" stroke="url(#kd-stem)" stroke-width="4.2" stroke-linecap="round" />
+  <path d="M31.6 13.8L21.2 24L32.4 35.4" stroke="url(#kd-arm)" stroke-width="4.1" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="32.8" cy="12.6" r="3.2" fill="#38BDF8" />
+</svg>

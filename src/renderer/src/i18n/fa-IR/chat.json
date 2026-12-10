@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " و {count} مورد دیگر",
     "unnamedFile": "فایل بدون نام",
     "audioInputUnsupportedTitle": "مدل فعلی از پیوست صوتی پشتیبانی نمی‌کند",
-    "audioInputUnsupportedDescription": "مدل {model} از ورودی صوتی پشتیبانی نمی‌کند. {count} پیوست صوتی نادیده گرفته شد."
+    "audioInputUnsupportedDescription": "مدل {model} از ورودی صوتی پشتیبانی نمی‌کند. {count} پیوست صوتی نادیده گرفته شد.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "ادامه صف",
@@ -342,7 +349,9 @@
     "stale": "پس از تغییر مدل، پنجره یا فشرده سازی قدیمی شده است"
   },
   "newThread": {
-    "title": "بسازید و کاوش کنید"
+    "title": "بسازید و کاوش کنید",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "مجوزهای پیش‌فرض",

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, Mock, afterEach } from 'vitest'
 import type { SkillSettingsPort } from '@/skill/settings'
 import type { SkillMetadata } from '../../../src/shared/types/skill'
+import { PRODUCT_HOME_DIRECTORY } from '@shared/productIdentity'
 import { app } from 'electron'
 
 const DEFAULT_SKILLS_DIR = '/mock/home/.deepchat/skills'
@@ -28,7 +29,12 @@ const discoveryWorkerMock = vi.hoisted(() => ({
 
 const publishDeepchatEventMock = vi.hoisted(() => vi.fn())
 const skillArchiveMock = vi.hoisted(() => ({
-  extractSkillArchive: vi.fn()
+  extractSkillArchive: vi.fn(),
+  downloadSkillArchive: vi.fn()
+}))
+
+vi.mock('@/skill/archiveDownload', () => ({
+  downloadSkillArchive: skillArchiveMock.downloadSkillArchive
 }))
 
 // Mock external dependencies
@@ -414,6 +420,7 @@ describe('SkillService', () => {
     )
     discoveryWorkerMock.logSkillDiscoveryWorkerWarnings.mockImplementation(() => {})
     skillArchiveMock.extractSkillArchive.mockResolvedValue(undefined)
+    skillArchiveMock.downloadSkillArchive.mockResolvedValue(undefined)
     ;(skillSessionStatePort.hasNewSession as Mock).mockResolvedValue(false)
     ;(skillSessionStatePort.repairImportedLegacySessionSkills as Mock).mockImplementation(
       async (conversationId: string) => newSessionActiveSkillsStore.get(conversationId) ?? []
@@ -499,7 +506,9 @@ describe('SkillService', () => {
         fakeWatcherService.service,
         publishDeepchatEventMock
       )
-      await expect(presenter.getSkillsDir()).resolves.toBe('/mock/home/.deepchat/skills')
+      await expect(presenter.getSkillsDir()).resolves.toBe(
+        '/mock/home/' + PRODUCT_HOME_DIRECTORY + '/skills'
+      )
       presenter.destroy()
     })
 
@@ -517,7 +526,9 @@ describe('SkillService', () => {
         fakeWatcherService.service,
         publishDeepchatEventMock
       )
-      await expect(presenter.getSkillsDir()).resolves.toBe('/mock/home/.deepchat/skills')
+      await expect(presenter.getSkillsDir()).resolves.toBe(
+        '/mock/home/' + PRODUCT_HOME_DIRECTORY + '/skills'
+      )
       presenter.destroy()
     })
 
@@ -537,7 +548,9 @@ describe('SkillService', () => {
         fakeWatcherService.service,
         publishDeepchatEventMock
       )
-      await expect(presenter.getSkillsDir()).resolves.toBe('/mock/home/.deepchat/skills/nested')
+      await expect(presenter.getSkillsDir()).resolves.toBe(
+        '/mock/home/' + PRODUCT_HOME_DIRECTORY + '/skills/nested'
+      )
       presenter.destroy()
     })
   })
@@ -2274,7 +2287,9 @@ describe('SkillService', () => {
       expect(result).toMatchObject({ success: true, skillName: 'reloaded-skill' })
       expect(fs.renameSync).toHaveBeenCalledWith(
         targetDir,
-        expect.stringContaining('/.deepchat/backups/skill-installs/reloaded-skill-')
+        expect.stringContaining(
+          '/' + PRODUCT_HOME_DIRECTORY + '/backups/skill-installs/reloaded-skill-'
+        )
       )
       expect(fs.renameSync).toHaveBeenCalledWith(
         expect.stringContaining('/.install-reloaded-skill-'),
@@ -2424,7 +2439,7 @@ describe('SkillService', () => {
           '--depth',
           '1',
           'https://github.com/op7418/guizang-ppt-skill',
-          expect.stringContaining('/.deepchat/tmp/skill-installs/')
+          expect.stringContaining('/' + PRODUCT_HOME_DIRECTORY + '/tmp/skill-installs/')
         ],
         expect.objectContaining({ timeout: SKILL_CONFIG.DOWNLOAD_TIMEOUT }),
         expect.any(Function)
@@ -2443,7 +2458,7 @@ describe('SkillService', () => {
         ]
       })
       expect(fs.rmSync).toHaveBeenCalledWith(
-        expect.stringContaining('/.deepchat/tmp/skill-installs/'),
+        expect.stringContaining('/' + PRODUCT_HOME_DIRECTORY + '/tmp/skill-installs/'),
         { recursive: true, force: true }
       )
     })
@@ -2814,6 +2829,43 @@ describe('SkillService', () => {
       expect(fs.rmSync).toHaveBeenCalledWith('/mock/temp/deepchat-skill-123', {
         recursive: true,
         force: true
+      })
+    })
+  })
+
+  describe('installFromUrl', () => {
+    it('commits the URL provenance with the downloaded archive', async () => {
+      const target = DEFAULT_SKILLS_DIR + '/download-check'
+      ;(fs.existsSync as Mock).mockImplementation(
+        (file: string) =>
+          file !== target &&
+          !file.endsWith('/resources/skills') &&
+          (!file.endsWith('/SKILL.md') ||
+            file.startsWith('/mock/temp/deepchat-skill-123/') ||
+            file.startsWith(DEFAULT_SKILLS_DIR + '/.install-download-check-'))
+      )
+      ;(fs.readdirSync as Mock).mockImplementation((directory: string) =>
+        directory.startsWith('/mock/temp/deepchat-skill-123') ||
+        directory.includes('/.install-download-check-')
+          ? [createFileEntry('SKILL.md')]
+          : []
+      )
+      ;(fs.readFileSync as Mock).mockReturnValue('offline URL fixture')
+      ;(matter as unknown as Mock).mockReturnValue({
+        data: { name: 'download-check', description: 'Download fixture' },
+        content: '# Verify sample data'
+      })
+      const address = 'https://example.com/test-skill.zip'
+      const result = await skillService.installFromUrl(address)
+      expect(result.success, result.error).toBe(true)
+      expect(result).toMatchObject({ success: true, skillName: 'download-check' })
+      expect(skillArchiveMock.downloadSkillArchive).toHaveBeenCalledWith(
+        address,
+        expect.stringMatching(/\.zip$/),
+        expect.objectContaining({ maxBytes: SKILL_CONFIG.ZIP_MAX_SIZE })
+      )
+      expect(configSettings.get('skills.managementState')).toMatchObject({
+        skills: { 'download-check': { source: { type: 'url-install' } } }
       })
     })
   })

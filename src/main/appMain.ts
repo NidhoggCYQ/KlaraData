@@ -15,7 +15,8 @@ import {
 } from './lib/startupDeepLink'
 import { isInsecureTlsAllowed } from './lib/insecureTls'
 import { ensureRegularAppOnMac } from './lib/activateApp'
-import { startMainProcess, type MainProcessControl } from './app/mainProcess'
+import type { MainProcessControl } from './app/mainProcess'
+import { SplashWindow } from './app/splashWindow'
 import type { MainShutdownActionClaim } from './app/mainShutdownCoordinator'
 import { mainLogger, reportMainProcessFatal, reportNativeMainError } from './logging'
 import { classifyMainLogError, type MainLogShutdownReason } from './logging/mainLogEvents'
@@ -192,11 +193,16 @@ export function startApp(): void {
 
   app.whenReady().then(async () => {
     ensureRegularAppOnMac()
+    const splashWindow = new SplashWindow()
     try {
+      await splashWindow.create()
+      await splashWindow.waitUntilVisible(350)
+      const { startMainProcess } = await import('./app/mainProcess')
       mainProcess = await startMainProcess(
         startupWorkloadCoordinator,
         mainStartupRunId,
-        requestUpdateInstall
+        requestUpdateInstall,
+        splashWindow
       )
       const durationMs = elapsedMonotonicMs(startupStartedAt)
       mainLogger.emit('app.startup.terminal', {
@@ -205,6 +211,7 @@ export function startApp(): void {
         ...(durationMs === undefined ? {} : { durationMs })
       })
     } catch (error) {
+      await splashWindow.close({ skipTransition: true })
       reportNativeMainError('main: Application startup failed:', error)
       const durationMs = elapsedMonotonicMs(startupStartedAt)
       mainLogger.emit('app.startup.terminal', {

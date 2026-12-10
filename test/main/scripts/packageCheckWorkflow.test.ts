@@ -64,7 +64,7 @@ const runAggregate = (values: Record<string, string>) => {
     workflow.jobs['package-required'],
     'Verify required package checks'
   ).run!
-  return spawnSync('bash', ['-c', script], {
+  return spawnSync('bash', ['-c', script], { windowsHide: true,
     encoding: 'utf8',
     env: {
       ...process.env,

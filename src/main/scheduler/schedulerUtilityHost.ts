@@ -7,6 +7,7 @@ import type {
   SchedulerCommand,
   SchedulerEvent
 } from '@shared/cronJobs'
+import { CRON_JOB_TARGET_SQL } from './jobTarget'
 import { CronExpressionService } from './cronExpressionService'
 
 const SCHEDULER_HOST_ARG = '--deepchat-cron-scheduler-host'
@@ -214,8 +215,7 @@ export class CronJobsSchedulerUtilityHost {
            FROM cron_jobs
            WHERE enabled = 1
              AND status = 'ready'
-             AND agent_id IS NOT NULL
-             AND task_prompt != ''
+             AND ${CRON_JOB_TARGET_SQL}
              AND next_run_at IS NOT NULL
              AND next_run_at <= ?
            ORDER BY next_run_at ASC, id ASC

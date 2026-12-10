@@ -1,6 +1,6 @@
 <template>
-  <div class="flex items-center justify-between px-3 py-2">
-    <div class="flex items-center gap-1">
+  <div class="flex items-center justify-between gap-2 px-3 py-2">
+    <div class="flex min-w-0 flex-1 items-center gap-1">
       <!-- Attach button -->
       <DcButton
         variant="ghost"
@@ -9,13 +9,15 @@
         :label="t('chat.input.attach')"
         :tooltip="t('chat.input.attach')"
         :tooltip-delay-duration="200"
-        class="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground"
+        class="h-7 w-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
         :disabled="isPreparingAttachments"
         @click="$emit('attach')"
       />
+      <slot name="left-extra" />
     </div>
 
-    <div class="flex items-center gap-1">
+    <div class="flex shrink-0 items-center gap-1">
+      <slot name="right-extra" />
       <DcButton
         v-if="showSearch"
         data-testid="chat-search-toggle"
@@ -152,7 +154,7 @@
         :label="primaryTooltip"
         :tooltip="primaryTooltip"
         :tooltip-delay-duration="200"
-        class="rounded-full"
+        class="h-7 w-7 rounded-lg"
         :disabled="
           buttonMode === 'cancel-preparation'
             ? false

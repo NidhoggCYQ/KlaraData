@@ -2,97 +2,75 @@
   <TooltipProvider :delay-duration="200">
     <div
       data-testid="window-sidebar"
-      class="window-sidebar-shell flex flex-row h-full shrink-0 overflow-hidden window-drag-region transition-[width] duration-[var(--dc-motion-fast)] ease-[var(--dc-ease-out-express)] motion-reduce:transition-none"
-      :class="collapsed ? 'w-12' : 'w-[288px]'"
+      class="window-sidebar-shell flex h-full shrink-0 flex-col overflow-hidden bg-[var(--workbench-sidebar-bg)] window-drag-region transition-[width] duration-[var(--dc-motion-fast)] ease-[var(--dc-ease-out-express)] motion-reduce:transition-none"
+      :class="collapsed ? 'w-12' : 'w-[208px]'"
     >
-      <!-- Left Column: Agent Icons (48px) -->
-      <div class="window-no-drag-region flex flex-col items-center shrink-0 pt-2 pb-2 gap-1 w-12">
+      <!-- Collapsed narrow rail -->
+      <div
+        v-if="collapsed"
+        class="window-no-drag-region flex h-full w-12 flex-col items-center gap-1.5 py-2.5"
+      >
         <DcButton
-          data-testid="sidebar-analysis-button"
+          icon="lucide:panel-left-open"
           size="icon"
-          icon="lucide:chart-no-axes-combined"
+          data-testid="window-sidebar-toggle"
+          :label="t('chat.sidebar.expandSidebar')"
+          :tooltip="t('chat.sidebar.expandSidebar')"
+          tooltip-side="right"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="sidebarStore.toggleSidebar()"
+        />
+        <DcButton
+          data-testid="app-new-chat-button"
+          size="icon"
+          icon="lucide:plus"
           icon-size="4"
           tooltip-side="right"
-          :tooltip="t('analysis.title')"
-          :title="t('analysis.title')"
-          class="w-9 h-9 rounded-xl"
-          @click="
-            router.push({
-              name: 'analysis',
-              query:
-                router.currentRoute.value.name === 'chat' && sessionStore.activeSessionId
-                  ? { session: sessionStore.activeSessionId }
-                  : {}
-            })
-          "
+          :tooltip="t('analysis.newTask')"
+          class="h-8 w-8 rounded-lg border border-border/80 bg-white/[0.02] text-foreground hover:bg-accent"
+          @click="handleNewChat"
         />
-        <!-- All agents button -->
         <DcButton
-          data-testid="sidebar-agent-all-button"
-          data-agent-id="__all__"
-          :data-selected="String(sidebarSelectedAgentId === null)"
-          size="icon"
-          icon="lucide:layers"
-          icon-size="4"
-          tooltip-side="right"
-          :tooltip-delay-duration="200"
-          :tooltip="t('chat.sidebar.allAgents')"
-          class="flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-150 text-foreground/80 hover:text-foreground/80"
-          :class="
-            sidebarSelectedAgentId === null
-              ? 'bg-card/50 border-white/70 dark:border-white/20 ring-1 ring-black/10 hover:bg-white/30 dark:hover:bg-white/10'
-              : 'bg-transparent border-none hover:bg-white/30 dark:hover:bg-white/10 shadow-none'
-          "
-          @click="handleAgentSelect(null)"
-        />
-
-        <div class="w-5 h-px bg-border my-1"></div>
-
-        <!-- Agent icons -->
-        <DcButton
-          v-for="agent in agentStore.enabledAgents"
-          :key="agent.id"
-          data-testid="sidebar-agent-button"
-          :data-agent-id="agent.id"
-          :data-agent-type="agent.agentType ?? agent.type"
-          :data-selected="String(sidebarSelectedAgentId === agent.id)"
-          size="icon"
-          tooltip-side="right"
-          :tooltip-delay-duration="200"
-          :tooltip="agent.name"
-          class="flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-150"
-          :class="
-            sidebarSelectedAgentId === agent.id
-              ? 'bg-card/50 border-white/80 dark:border-white/20 ring-1 ring-black/10 hover:bg-white/30 dark:hover:bg-white/10'
-              : 'bg-transparent border-none hover:bg-white/30 dark:hover:bg-white/10 shadow-none'
-          "
-          @click="handleAgentSelect(agent.id)"
-        >
-          <AgentAvatar :agent="agent" class-name="w-4 h-4" />
-        </DcButton>
-
-        <!-- Spacer -->
-        <div class="flex-1"></div>
-
-        <!-- Bottom action buttons -->
-        <div class="w-5 h-px bg-border my-1"></div>
-
-        <DcButton
+          data-testid="app-search-command-button"
           size="icon"
           icon="lucide:search"
           icon-size="4"
           tooltip-side="right"
-          :tooltip-delay-duration="200"
           :tooltip="t('chat.spotlight.placeholder')"
-          :title="t('chat.spotlight.placeholder')"
-          class="flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-150 shadow-none text-foreground/80 hover:text-foreground/80"
-          :class="
-            spotlightStore.open
-              ? 'bg-card/50 border-white/80 dark:border-white/20 ring-1 ring-black/10 hover:bg-white/30 dark:hover:bg-white/10'
-              : 'bg-transparent border-none hover:bg-white/30 dark:hover:bg-white/10'
-          "
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
           @click="spotlightStore.toggleSpotlight()"
         />
+        <DcButton
+          size="icon"
+          icon="lucide:clock"
+          icon-size="4"
+          tooltip-side="right"
+          :tooltip="t('routes.settings-scheduled-tasks')"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="openScheduledTasks"
+        />
+        <DcButton
+          data-testid="app-plugins-button"
+          size="icon"
+          icon="lucide:layout-grid"
+          icon-size="4"
+          tooltip-side="right"
+          :tooltip="t('routes.plugins')"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="openPlugins"
+        />
+        <DcButton
+          data-testid="sidebar-analysis-button"
+          size="icon"
+          icon="lucide:folder"
+          icon-size="4"
+          tooltip-side="right"
+          :tooltip="t('analysis.title')"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="openAnalysisWorkbench"
+        />
+
+        <div class="flex-1"></div>
 
         <DcButton
           v-if="showRemoteControlButton"
@@ -100,124 +78,266 @@
           size="icon"
           icon="lucide:monitor-cloud"
           tooltip-side="right"
-          :tooltip-delay-duration="200"
-          tooltip-content-class="whitespace-pre-line"
-          :label="remoteControlTooltip"
           :tooltip="remoteControlTooltip"
-          :title="remoteControlTooltip"
-          class="flex items-center justify-center w-9 h-9 rounded-xl border transition-all duration-150 shadow-none"
+          class="h-8 w-8 rounded-lg"
           :class="remoteControlButtonClass"
           :icon-class="remoteControlIconClass"
           @click="openRemoteSettings"
         />
-
-        <!-- Theme toggle -->
         <DcButton
           data-testid="window-sidebar-theme-toggle"
           size="icon"
           tooltip-side="right"
-          :tooltip-delay-duration="200"
           :tooltip="`${t('chat.sidebar.themeToggle')} · ${themeModeLabel}`"
-          class="flex items-center justify-center w-9 h-9 rounded-xl bg-transparent border-none shadow-none text-foreground/90 hover:text-foreground/90 hover:bg-white/30 dark:hover:bg-white/10"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
           @click="themeStore.cycleTheme()"
         >
-          <span class="theme-icon-wrap">
-            <Transition name="theme-icon">
-              <Icon :key="themeIcon" :icon="themeIcon" class="theme-icon text-foreground/90" />
-            </Transition>
-          </span>
+          <Icon :icon="themeIcon" class="size-4" />
         </DcButton>
-
-        <!-- Collapse toggle -->
         <DcButton
-          :icon="collapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'"
           size="icon"
-          data-testid="window-sidebar-toggle"
-          :label="collapsed ? t('chat.sidebar.expandSidebar') : t('chat.sidebar.collapseSidebar')"
-          :tooltip="collapsed ? t('chat.sidebar.expandSidebar') : t('chat.sidebar.collapseSidebar')"
+          icon="lucide:help-circle"
+          icon-size="4"
           tooltip-side="right"
-          :tooltip-delay-duration="200"
-          class="w-9 h-9 rounded-xl bg-transparent border-none shadow-none text-foreground/80 hover:bg-white/30 hover:text-foreground/80 dark:hover:bg-white/10"
-          @click="sidebarStore.toggleSidebar()"
+          :tooltip="t('analysis.guide.title')"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          @click="openGettingStarted"
         />
-
         <DcButton
-          icon="lucide:ellipsis"
+          icon="lucide:settings"
           size="icon"
           data-testid="app-settings-button"
           :label="t('routes.settings')"
           :tooltip="t('routes.settings')"
           tooltip-side="right"
-          :tooltip-delay-duration="200"
-          :title="t('routes.settings')"
-          class="w-9 h-9 rounded-xl bg-transparent border-none shadow-none text-foreground/80 hover:bg-white/30 hover:text-foreground/80 dark:hover:bg-white/10"
+          class="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
           @click="openSettings"
         />
       </div>
 
-      <!-- Right Column: Session List (240px) -->
+      <!-- Expanded 1:1 SemaPath single-column sidebar -->
       <div
+        v-else
         data-testid="window-sidebar-session-column"
-        class="window-sidebar-session-column window-no-drag-region flex flex-col w-0 flex-1 min-w-0 transition-[opacity,transform] duration-[var(--dc-motion-default)] ease-[var(--dc-ease-out-express)]"
-        :class="
-          collapsed ? 'pointer-events-none translate-x-1.5 opacity-0' : 'translate-x-0 opacity-100'
-        "
-        :aria-hidden="collapsed ? 'true' : undefined"
-        :inert="collapsed ? true : undefined"
+        class="window-sidebar-session-column window-no-drag-region flex h-full w-full min-w-0 flex-col"
       >
-        <!-- Header and command list -->
-        <div class="shrink-0 px-3 pb-3 pt-3">
-          <div class="truncate px-2 text-sm font-semibold text-foreground">
-            {{ selectedAgentName }}
+        <!-- Brand Header -->
+        <div class="flex h-11 shrink-0 items-center justify-between px-3 pt-1">
+          <button
+            type="button"
+            class="flex min-w-0 items-center gap-2 rounded-md py-1 text-left transition-opacity hover:opacity-90"
+            @click="handleNewChat"
+          >
+            <SemaPathMark size="sm" />
+            <span class="truncate text-[14px] font-semibold tracking-tight text-foreground">
+              KlaraData
+            </span>
+          </button>
+
+          <DcButton
+            icon="lucide:panel-left-close"
+            size="icon"
+            data-testid="window-sidebar-toggle"
+            :label="t('chat.sidebar.collapseSidebar')"
+            :tooltip="t('chat.sidebar.collapseSidebar')"
+            tooltip-side="right"
+            class="h-7 w-7 rounded-md bg-transparent text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+            @click="sidebarStore.toggleSidebar()"
+          />
+        </div>
+
+        <!-- Primary Action Row: + 新任务 & Search -->
+        <div class="flex shrink-0 items-center gap-1.5 px-3 pt-1.5 pb-2.5">
+          <button
+            data-testid="app-new-chat-button"
+            type="button"
+            class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border/90 bg-white/[0.02] px-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-accent/70"
+            @click="handleNewChat"
+          >
+            <Icon icon="lucide:plus" class="size-3.5 shrink-0 text-foreground/85" />
+            <span class="truncate">{{ t('analysis.newTask') }}</span>
+          </button>
+
+          <DcButton
+            data-testid="app-search-command-button"
+            size="icon"
+            icon="lucide:search"
+            icon-size="4"
+            tooltip-side="right"
+            :tooltip="t('chat.spotlight.placeholder')"
+            :title="t('chat.spotlight.placeholder')"
+            class="h-8 w-8 shrink-0 rounded-lg bg-transparent text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+            @click="spotlightStore.toggleSpotlight()"
+          />
+        </div>
+
+        <!-- Quick Navigation Links -->
+        <nav class="shrink-0 space-y-0.5 px-2 pb-2" :aria-label="t('routes.chat')">
+          <button
+            data-testid="sidebar-scheduled-tasks-button"
+            type="button"
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors"
+            :class="
+              scheduledTasksRouteActive
+                ? 'bg-accent text-foreground font-medium'
+                : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+            "
+            @click="openScheduledTasks"
+          >
+            <Icon icon="lucide:clock" class="size-4 shrink-0" />
+            <span class="min-w-0 flex-1 truncate">{{ t('routes.settings-scheduled-tasks') }}</span>
+          </button>
+
+          <button
+            data-testid="app-plugins-button"
+            type="button"
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors"
+            :class="
+              pluginsRouteActive
+                ? 'bg-accent text-foreground font-medium'
+                : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+            "
+            @click="openPlugins"
+          >
+            <Icon icon="lucide:layout-grid" class="size-4 shrink-0" />
+            <span class="min-w-0 flex-1 truncate">{{ t('routes.plugins') }}</span>
+          </button>
+
+          <!-- Active Workspace / Analysis Workbench Row -->
+          <div class="flex items-center gap-0.5">
+            <button
+              data-testid="sidebar-analysis-button"
+              type="button"
+              class="flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors"
+              :class="
+                analysisRouteActive
+                  ? 'bg-accent text-foreground font-medium'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+              "
+              :title="t('analysis.title')"
+              @click="openAnalysisWorkbench"
+            >
+              <Icon icon="lucide:folder" class="size-4 shrink-0" />
+              <span class="min-w-0 flex-1 truncate">{{ activeWorkspaceLabel }}</span>
+            </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <button
+                  type="button"
+                  data-testid="sidebar-workspace-switcher"
+                  class="flex h-8 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                  :aria-label="t('chat.sidebar.workspace')"
+                >
+                  <Icon icon="lucide:chevron-down" class="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" class="w-52">
+                <DcDropdownActionItem
+                  icon="lucide:chart-no-axes-combined"
+                  :label="t('analysis.title')"
+                  @select="openAnalysisWorkbench"
+                />
+                <DcDropdownActionItem
+                  icon="lucide:folder-plus"
+                  :label="t('chat.sidebar.addWorkspace')"
+                  :disabled="isAddingWorkspace"
+                  @select="handleAddWorkspace"
+                />
+                <DropdownMenuSeparator />
+                <DcDropdownActionItem
+                  data-testid="sidebar-agent-all-button"
+                  icon="lucide:layers"
+                  :label="t('chat.sidebar.allAgents')"
+                  @select="handleAgentSelect(null)"
+                />
+                <DcDropdownActionItem
+                  v-for="agent in agentStore.enabledAgents"
+                  :key="agent.id"
+                  data-testid="sidebar-agent-button"
+                  :data-agent-id="agent.id"
+                  :data-agent-type="agent.agentType ?? agent.type"
+                  :data-selected="String(sidebarSelectedAgentId === agent.id)"
+                  icon="lucide:bot"
+                  :label="agent.name"
+                  @select="handleAgentSelect(agent.id)"
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
+        </nav>
 
-          <div class="mt-3 space-y-1">
-            <div class="relative px-2">
-              <Icon
-                icon="lucide:search"
-                class="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                v-model="sessionSearchQuery"
-                data-testid="sidebar-session-search-input"
-                type="search"
-                :placeholder="t('chat.sidebar.searchPlaceholder')"
-                :aria-label="t('chat.sidebar.searchAriaLabel')"
-                class="h-8 pr-8 pl-8 text-sm"
-                @keydown.esc.prevent="sessionSearchQuery = ''"
-              />
-            </div>
+        <div class="mx-3 border-t border-border/70"></div>
 
-            <button
-              data-testid="app-new-chat-button"
-              type="button"
-              class="flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-sm text-foreground transition-colors hover:bg-accent/60"
-              @click="handleNewChat"
-            >
-              <Icon icon="lucide:square-pen" class="size-4 shrink-0 text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate">{{ t('common.newChat') }}</span>
-            </button>
+        <!-- Tasks Section Header -->
+        <div class="flex shrink-0 items-center justify-between gap-1 px-3 pt-2.5 pb-1">
+          <span class="truncate text-xs font-medium text-muted-foreground">
+            {{ t('analysis.tasksHeading') }}
+          </span>
+          <div class="flex items-center gap-0.5">
+            <DcButton
+              size="icon-sm"
+              icon="lucide:folder-plus"
+              icon-size="3.5"
+              data-testid="window-sidebar-add-workspace-button"
+              :tooltip="t('chat.sidebar.addWorkspace')"
+              :aria-label="t('chat.sidebar.addWorkspace')"
+              :disabled="isAddingWorkspace"
+              variant="ghost"
+              class="h-6 w-6 rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              @click="handleAddWorkspace"
+            />
+            <DcButton
+              size="icon-sm"
+              icon="lucide:folder-kanban"
+              icon-size="3.5"
+              :tooltip="
+                sessionStore.groupMode === 'project'
+                  ? t('chat.sidebar.groupByDate')
+                  : t('chat.sidebar.groupByProject')
+              "
+              variant="ghost"
+              class="h-6 w-6 rounded-md transition-colors"
+              :class="
+                sessionStore.groupMode === 'project'
+                  ? 'bg-accent/80 text-foreground'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+              "
+              @click="sessionStore.toggleGroupMode()"
+            />
+            <DcButton
+              size="icon-sm"
+              icon="lucide:list-filter"
+              icon-size="3.5"
+              data-testid="sidebar-session-filter-toggle"
+              :tooltip="t('chat.sidebar.searchPlaceholder')"
+              variant="ghost"
+              class="h-6 w-6 rounded-md transition-colors"
+              :class="
+                showSessionFilter || sessionSearchQuery
+                  ? 'bg-accent/80 text-foreground'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+              "
+              @click="toggleSessionFilter"
+            />
+          </div>
+        </div>
 
-            <button
-              data-testid="app-search-command-button"
-              type="button"
-              class="flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-sm text-foreground transition-colors hover:bg-accent/60"
-              @click="spotlightStore.toggleSpotlight()"
-            >
-              <Icon icon="lucide:search" class="size-4 shrink-0 text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate">{{ t('chat.sidebar.searchCommand') }}</span>
-            </button>
-
-            <button
-              data-testid="app-plugins-button"
-              type="button"
-              class="flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-sm transition-colors hover:bg-accent/60"
-              :class="pluginsRouteActive ? 'bg-accent/70 text-foreground' : 'text-foreground'"
-              @click="openPlugins"
-            >
-              <Icon icon="lucide:blocks" class="size-4 shrink-0 text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate">{{ t('routes.plugins') }}</span>
-            </button>
+        <div v-if="showSessionFilter || sessionSearchQuery" class="shrink-0 px-3 pb-2">
+          <div class="relative">
+            <Icon
+              icon="lucide:search"
+              class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              v-model="sessionSearchQuery"
+              data-testid="sidebar-session-search-input"
+              type="search"
+              :placeholder="t('chat.sidebar.searchPlaceholder')"
+              :aria-label="t('chat.sidebar.searchAriaLabel')"
+              class="h-7 pr-2 pl-7 text-xs"
+              @keydown.esc.prevent="sessionSearchQuery = ''"
+            />
           </div>
         </div>
 
@@ -229,41 +349,55 @@
           <Skeleton
             v-for="row in 6"
             :key="`session-skeleton-${row}`"
-            class="h-10 rounded-lg bg-muted/50"
+            class="h-9 rounded-lg bg-muted/50"
           />
         </div>
 
         <!-- Empty state -->
-        <DcEmpty
+        <div
           v-if="
             sessionStore.hasLoadedInitialPage &&
             pinnedSessions.length === 0 &&
             !chatSectionGroup &&
             workspaceGroups.length === 0
           "
-          icon="lucide:message-square-plus"
-          class="h-full border-0 py-10"
-          :title="
-            normalizedSessionSearchQuery
-              ? t('chat.sidebar.searchEmptyTitle')
-              : t('chat.sidebar.emptyTitle')
-          "
-          :description="
-            normalizedSessionSearchQuery
-              ? sessionStore.hasMore
-                ? t('chat.sidebar.searchLoadedRangeDescription')
-                : t('chat.sidebar.searchEmptyDescription')
-              : t('chat.sidebar.emptyDescription')
-          "
-        />
+          class="flex flex-1 flex-col items-center px-3 pt-6"
+        >
+          <div
+            class="flex w-full flex-col items-center rounded-xl bg-white/[0.02] px-3 py-8 text-center"
+          >
+            <div
+              class="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground"
+            >
+              <Icon icon="lucide:message-square-plus" class="size-4" />
+            </div>
+            <div class="text-[13px] font-medium text-foreground/90">
+              {{
+                normalizedSessionSearchQuery
+                  ? t('chat.sidebar.searchEmptyTitle')
+                  : t('chat.sidebar.emptyTitle')
+              }}
+            </div>
+            <div class="mt-1 text-xs text-muted-foreground">
+              {{
+                normalizedSessionSearchQuery
+                  ? sessionStore.hasMore
+                    ? t('chat.sidebar.searchLoadedRangeDescription')
+                    : t('chat.sidebar.searchEmptyDescription')
+                  : t('chat.sidebar.emptyDescription')
+              }}
+            </div>
+          </div>
+        </div>
 
         <!-- Session list -->
         <div
+          v-else
           ref="sessionListRef"
           class="session-list flex-1 overflow-y-auto px-1.5"
           @scroll.passive="handleSessionListScroll"
         >
-          <div v-if="pinnedSessions.length > 0" class="pt-2">
+          <div v-if="pinnedSessions.length > 0" class="pt-1">
             <button
               type="button"
               class="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent/40 hover:text-foreground"
@@ -271,10 +405,10 @@
               :aria-expanded="!isPinnedSectionCollapsed"
               @click="togglePinnedSection"
             >
-              <span class="shrink-0 size-6 flex items-center justify-center">
+              <span class="flex size-5 shrink-0 items-center justify-center">
                 <Icon
                   :icon="isPinnedSectionCollapsed ? 'lucide:folder-closed' : 'lucide:folder-open'"
-                  class="size-4"
+                  class="size-3.5"
                 />
               </span>
               <span class="truncate">
@@ -303,9 +437,9 @@
             </div>
           </div>
 
-          <div v-if="chatSectionGroup" class="mt-4 rounded-lg bg-muted/30 p-1">
+          <div v-if="chatSectionGroup" class="mt-2 rounded-lg p-0.5">
             <div
-              class="group flex w-full items-center gap-1 rounded-md pr-1 text-xs font-semibold text-muted-foreground transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-within:bg-accent/40 focus-within:text-foreground"
+              class="group flex w-full items-center gap-1 rounded-md pr-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-within:bg-accent/40 focus-within:text-foreground"
               :class="
                 revealedWorkspaceGroupId === CHAT_SECTION_GROUP_ID
                   ? 'bg-accent/70 ring-1 ring-primary/20'
@@ -314,7 +448,7 @@
             >
               <button
                 type="button"
-                class="flex min-w-0 flex-1 items-center px-2 py-1.5 text-left"
+                class="flex min-w-0 flex-1 items-center px-2 py-1 text-left"
                 :data-group-id="getGroupIdentifier(chatSectionGroup)"
                 :aria-expanded="!isGroupCollapsed(chatSectionGroup)"
                 @click="toggleGroup(chatSectionGroup)"
@@ -328,7 +462,7 @@
                 data-testid="window-sidebar-chat-new-button"
                 size="icon-sm"
                 icon="lucide:plus"
-                icon-size="4"
+                icon-size="3.5"
                 variant="ghost"
                 :tooltip="t('common.newChat')"
                 @click.stop="handleNewChatForProject(defaultChatWorkspacePath || null)"
@@ -362,51 +496,6 @@
             </TransitionGroup>
           </div>
 
-          <div
-            class="flex items-center justify-between gap-2 px-2 pb-1"
-            :class="
-              pinnedSessions.length > 0 || chatSectionGroup
-                ? 'mt-3 border-t border-border/60 pt-3'
-                : 'pt-4'
-            "
-          >
-            <div class="min-w-0 truncate text-xs font-semibold text-muted-foreground">
-              {{ t('chat.sidebar.workspace') }}
-            </div>
-            <div class="flex items-center gap-0.5">
-              <DcButton
-                size="icon-sm"
-                icon="lucide:folder-plus"
-                icon-size="4"
-                data-testid="window-sidebar-add-workspace-button"
-                :tooltip="t('chat.sidebar.addWorkspace')"
-                :aria-label="t('chat.sidebar.addWorkspace')"
-                :disabled="isAddingWorkspace"
-                variant="ghost"
-                class="flex items-center justify-center rounded-md text-muted-foreground transition-all duration-150 hover:bg-accent/50 hover:text-foreground"
-                @click="handleAddWorkspace"
-              />
-              <DcButton
-                size="icon-sm"
-                icon="lucide:folder-kanban"
-                icon-size="4"
-                :tooltip="
-                  sessionStore.groupMode === 'project'
-                    ? t('chat.sidebar.groupByDate')
-                    : t('chat.sidebar.groupByProject')
-                "
-                variant="ghost"
-                class="flex items-center justify-center rounded-md transition-all duration-150"
-                :class="
-                  sessionStore.groupMode === 'project'
-                    ? 'bg-accent/80 text-foreground'
-                    : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
-                "
-                @click="sessionStore.toggleGroupMode()"
-              />
-            </div>
-          </div>
-
           <draggable
             :model-value="workspaceGroups"
             item-key="id"
@@ -423,7 +512,7 @@
             <template #item="{ element: group }">
               <div>
                 <div
-                  class="group mt-2 flex w-full select-none items-center gap-1 rounded-md pr-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-within:bg-accent/40 focus-within:text-foreground"
+                  class="group mt-1.5 flex w-full select-none items-center gap-1 rounded-md pr-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-within:bg-accent/40 focus-within:text-foreground"
                   :class="[
                     isProjectGroupDragging ? 'pointer-events-none' : '',
                     revealedWorkspaceGroupId === getGroupIdentifier(group)
@@ -435,7 +524,7 @@
                     <TooltipTrigger as-child>
                       <button
                         type="button"
-                        class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left"
+                        class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left"
                         :class="
                           isProjectGroupReorderTarget(group) && canReorderProjectGroups
                             ? 'sidebar-project-folder-target cursor-grab active:cursor-grabbing'
@@ -445,12 +534,12 @@
                         :aria-expanded="getWorkspaceGroupAriaExpanded(group)"
                         @click="handleWorkspaceGroupClick(group)"
                       >
-                        <span class="shrink-0 size-6 flex items-center justify-center">
+                        <span class="flex size-5 shrink-0 items-center justify-center">
                           <Icon
                             :icon="getGroupIcon(group)"
                             :data-icon="getGroupIcon(group)"
                             data-testid="window-sidebar-group-icon"
-                            class="size-4"
+                            class="size-3.5"
                           />
                         </span>
                         <span class="truncate">
@@ -662,6 +751,69 @@
             </DcButton>
           </div>
         </div>
+
+        <!-- Bottom Compact Single-Row Footer (1:1 SemaPath) -->
+        <footer
+          class="flex h-10 shrink-0 items-center justify-between gap-0.5 border-t border-border/60 px-2"
+        >
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+            :title="t('analysis.title')"
+            @click="openAnalysisWorkbench"
+          >
+            <Icon icon="lucide:user" class="size-3.5 shrink-0" />
+            <span class="truncate">{{ t('analysis.localWorkspace') }}</span>
+          </button>
+
+          <div class="flex shrink-0 items-center gap-0">
+            <DcButton
+              v-if="showRemoteControlButton"
+              data-testid="remote-control-button"
+              size="icon"
+              icon="lucide:monitor-cloud"
+              tooltip-side="top"
+              :tooltip="remoteControlTooltip"
+              class="h-6 w-6 rounded-md"
+              :class="remoteControlButtonClass"
+              :icon-class="remoteControlIconClass"
+              @click="openRemoteSettings"
+            />
+            <DcButton
+              data-testid="window-sidebar-theme-toggle"
+              size="icon"
+              tooltip-side="top"
+              :tooltip="`${t('chat.sidebar.themeToggle')} · ${themeModeLabel}`"
+              class="h-6 w-6 rounded-md bg-transparent text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+              @click="themeStore.cycleTheme()"
+            >
+              <Icon :icon="themeIcon" class="size-3.5" />
+            </DcButton>
+            <DcButton
+              data-testid="sidebar-getting-started-button"
+              size="icon"
+              icon="lucide:help-circle"
+              icon-size="3.5"
+              tooltip-side="top"
+              :tooltip="t('analysis.guide.title')"
+              :title="t('analysis.guide.title')"
+              class="h-6 w-6 rounded-md bg-transparent text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+              @click="openGettingStarted"
+            />
+            <DcButton
+              icon="lucide:settings"
+              icon-size="3.5"
+              size="icon"
+              data-testid="app-settings-button"
+              :label="t('routes.settings')"
+              :tooltip="t('routes.settings')"
+              tooltip-side="top"
+              :title="t('routes.settings')"
+              class="h-6 w-6 rounded-md bg-transparent text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
+              @click="openSettings"
+            />
+          </div>
+        </footer>
       </div>
     </div>
   </TooltipProvider>
@@ -731,7 +883,6 @@ import { Icon } from '@iconify/vue'
 import { DcButton } from '@dc-ui/components/button'
 import { DcBadge } from '@dc-ui/components/badge'
 import { DcDropdownActionItem } from '@dc-ui/components/dropdown-action-item'
-import { DcEmpty } from '@dc-ui/components/empty'
 import {
   Tooltip,
   TooltipContent,
@@ -775,7 +926,7 @@ import { useSidebarSessionShortcuts } from '@/composables/sidebar/useSidebarSess
 import { useProjectGroupReorder } from '@/composables/sidebar/useProjectGroupReorder'
 import { useSidebarWorkspaceActions } from '@/composables/sidebar/useSidebarWorkspaceActions'
 import { useSidebarRemoteControl } from '@/composables/sidebar/useSidebarRemoteControl'
-import AgentAvatar from './icons/AgentAvatar.vue'
+import SemaPathMark from './icons/SemaPathMark.vue'
 import WindowSideBarSessionItem from './WindowSideBarSessionItem.vue'
 import { useI18n } from 'vue-i18n'
 import { useSidebarStore } from '@/stores/ui/sidebar'
@@ -818,13 +969,27 @@ const themeModeLabel = computed(() => {
   }
 })
 
-const collapsed = computed(
-  () => sidebarStore.collapsed || router.currentRoute.value.name === 'analysis'
-)
+const collapsed = computed(() => sidebarStore.collapsed)
 const sessionSearchQuery = ref('')
+const showSessionFilter = ref(false)
 const pluginsRouteActive = computed(() =>
   String(router?.currentRoute?.value?.name ?? '').startsWith('plugins')
 )
+const scheduledTasksRouteActive = computed(
+  () => router?.currentRoute?.value?.name === 'scheduled-tasks'
+)
+const analysisRouteActive = computed(() => router?.currentRoute?.value?.name === 'analysis')
+const activeWorkspaceLabel = computed(() => {
+  const name = projectStore.selectedProject?.name?.trim()
+  if (name && name.toLowerCase() !== 'deepchat') return name
+  return t('analysis.title')
+})
+const toggleSessionFilter = () => {
+  showSessionFilter.value = !showSessionFilter.value
+  if (!showSessionFilter.value) {
+    sessionSearchQuery.value = ''
+  }
+}
 let agentSwitchSeq = 0
 let agentSwitchQueue: Promise<void> = Promise.resolve()
 
@@ -837,21 +1002,6 @@ const sidebarSelectedAgentId = computed(() => {
   const selectedAgentId =
     typeof agentStore.selectedAgentId === 'string' ? agentStore.selectedAgentId.trim() : ''
   return selectedAgentId || null
-})
-
-const selectedAgentName = computed(() => {
-  if (sidebarSelectedAgentId.value === null) {
-    return t('chat.sidebar.allAgents')
-  }
-
-  if (agentStore.selectedAgent?.id === sidebarSelectedAgentId.value) {
-    return agentStore.selectedAgent.name
-  }
-
-  const matchedAgent = agentStore.enabledAgents.find(
-    (agent) => agent.id === sidebarSelectedAgentId.value
-  )
-  return matchedAgent?.name ?? t('chat.sidebar.allAgents')
 })
 
 const sessionListRef = ref<HTMLElement | null>(null)
@@ -1027,15 +1177,33 @@ const handleWorkspaceGroupClick = (group: SessionGroup) => {
 }
 
 const openSettings = () => {
-  void settingsClient.openSettings()
+  void router?.push({ name: 'in-app-settings', params: { section: 'provider' } })
 }
 
 const openWorkspaceSettings = () => {
-  void settingsClient.openSettings({ routeName: 'settings-environments' })
+  void router?.push({ name: 'in-app-settings', params: { section: 'environments' } })
 }
 
 const openPlugins = () => {
-  void router?.push({ name: 'plugins' })
+  void router?.push({ name: 'plugins-skills' })
+}
+
+const openScheduledTasks = () => {
+  void router?.push({ name: 'scheduled-tasks' })
+}
+
+const openGettingStarted = () => {
+  void router?.push({ name: 'getting-started' })
+}
+
+const openAnalysisWorkbench = () => {
+  void router?.push({
+    name: 'analysis',
+    query:
+      router?.currentRoute?.value?.name === 'chat' && sessionStore.activeSessionId
+        ? { session: sessionStore.activeSessionId }
+        : {}
+  })
 }
 
 const navigateToChat = async () => {

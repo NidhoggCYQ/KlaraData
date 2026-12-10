@@ -152,7 +152,7 @@ const getStep = (workflow: ReusableWorkflow, name: string) => {
 }
 
 const runBashStep = (script: string, env: NodeJS.ProcessEnv) =>
-  spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+  spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], { windowsHide: true,
     cwd: path.resolve('.'),
     encoding: 'utf8',
     env: {

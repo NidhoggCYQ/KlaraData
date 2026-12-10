@@ -9,12 +9,14 @@ import type {
   PbiBinding,
   PbiLocalModel,
   PbiCloudModel,
+  PbiMeasureGovernanceState,
+  PbiMeasureProposal,
   PbiSchema,
   PbiTable,
   PbiTarget
 } from '@shared/analysisPowerBi'
 const props = defineProps<{ task: AnalysisTask; globalBusy: boolean; mode: 'local' | 'cloud' }>()
-const emit = defineEmits<{ updated: [task: AnalysisTask]; busy: [value: boolean] }>()
+const emit = defineEmits<{ updated: [task: AnalysisTask]; busy: [value: boolean]; bound: [] }>()
 const { t } = useI18n(),
   client = createAnalysisClient()
 const auth = ref<PbiAuthStatus>({ application: null, account: null }),
@@ -44,8 +46,23 @@ const target = ref<'connection' | 'query'>('connection'),
 const dax = ref('EVALUATE ROW("Value", 1)'),
   title = ref(''),
   transport = ref<'rest' | 'xmla'>('rest')
+const governance = ref<PbiMeasureGovernanceState>({
+  policy: { enabled: false, fabricDeferred: true, updatedAt: null },
+  proposals: []
+})
+const measureDraft = reactive({
+  table: '',
+  measure: '',
+  expression: '',
+  formatString: '',
+  description: '',
+  reason: ''
+})
+const reviewerNote = ref('')
 const disabled = computed(() => busy.value || props.globalBusy)
+const invalidBinding = ref('')
 const selectedBinding = computed(() =>
+  binding.value?.id !== invalidBinding.value &&
   binding.value?.target.kind === props.mode &&
   (props.mode === 'local' ||
     (binding.value.target.kind === 'cloud' &&
@@ -62,12 +79,22 @@ const validPort = computed(
 )
 let timer: ReturnType<typeof setInterval> | undefined,
   alive = true
-function report(cause: unknown) {
+function report(cause: unknown, bindingId?: string) {
   const code =
     cause instanceof Error &&
     AnalysisErrorCodes.includes(cause.message as (typeof AnalysisErrorCodes)[number])
       ? cause.message
       : 'PBI_CONNECT_FAILED'
+  if (
+    bindingId &&
+    binding.value?.id === bindingId &&
+    (code === 'PBI_MODEL_CHANGED' || code === 'PBI_NOT_FOUND' || code === 'PBI_ACCOUNT_CHANGED')
+  ) {
+    clearModel()
+    invalidBinding.value = bindingId
+    selected.value = ''
+    target.value = 'connection'
+  }
   error.value = t('analysis.errors.' + code)
 }
 function reveal() {
@@ -76,7 +103,8 @@ function reveal() {
 async function act(
   action: (id: string) => Promise<void>,
   at: 'connection' | 'query' = 'connection',
-  network = true
+  network = true,
+  bindingId?: string
 ) {
   if (disabled.value) return
   busy.value = true
@@ -92,7 +120,7 @@ async function act(
       void client
         .pbiStatus(props.task.id)
         .then((p) => {
-          if (p && request.value === id) stage.value = p.stage
+          if (alive && p?.requestId === id && request.value === id) stage.value = p.stage
         })
         .catch(() => {})
     }, 800)
@@ -101,7 +129,7 @@ async function act(
   try {
     await action(id)
   } catch (cause) {
-    if (alive) report(cause)
+    if (alive) report(cause, bindingId)
   } finally {
     if (timer) clearInterval(timer)
     timer = undefined
@@ -206,21 +234,29 @@ function connect() {
       }
       if (!chosen) return
       binding.value = await client.pbiBind(props.task.id, chosen)
+      invalidBinding.value = ''
       clearModel()
       title.value = chosen.model.name
       notice.value = t('analysis.pbi.bound')
+      if (alive) emit('bound')
     },
     'connection',
     false
   )
 }
 function readSchema() {
-  void act(async (id) => {
-    if (!selectedBinding.value) return
-    schema.value = await client.pbiSchema(props.task.id, id, selectedBinding.value.id)
-    table.value = ''
-    preview.value = null
-  })
+  const bindingId = selectedBinding.value?.id
+  if (!bindingId) return
+  void act(
+    async (id) => {
+      schema.value = await client.pbiSchema(props.task.id, id, bindingId)
+      table.value = ''
+      preview.value = null
+    },
+    'connection',
+    true,
+    bindingId
+  )
 }
 function selectTable() {
   preview.value = null
@@ -228,44 +264,123 @@ function selectTable() {
   title.value = table.value
 }
 function showPreview() {
-  void act(async (id) => {
-    if (selectedBinding.value)
+  const bindingId = selectedBinding.value?.id
+  if (!bindingId) return
+  void act(
+    async (id) => {
       preview.value = await client.pbiPreview(
         props.task.id,
         id,
-        selectedBinding.value.id,
+        bindingId,
         table.value,
         transport.value
       )
-  })
+    },
+    'connection',
+    true,
+    bindingId
+  )
 }
 function query() {
-  void act(async (id) => {
-    if (selectedBinding.value)
-      emit(
-        'updated',
-        await client.pbiQuery(props.task.id, {
-          requestId: id,
-          bindingId: selectedBinding.value.id,
-          title: title.value.trim(),
-          dax: dax.value.trim(),
-          transport: transport.value
-        })
-      )
-  }, 'query')
+  const bindingId = selectedBinding.value?.id
+  if (!bindingId) return
+  void act(
+    async (id) => {
+      const updated = await client.pbiQuery(props.task.id, {
+        requestId: id,
+        bindingId,
+        title: title.value.trim(),
+        dax: dax.value.trim(),
+        transport: transport.value
+      })
+      if (alive && request.value === id) emit('updated', updated)
+    },
+    'query',
+    true,
+    bindingId
+  )
 }
 async function cancel() {
-  if (!request.value) return
+  const id = request.value
+  if (!id) return
   try {
-    if (!(await client.pbiCancel(props.task.id, request.value)))
+    const accepted = await client.pbiCancel(props.task.id, id)
+    if (!accepted && alive && request.value === id)
       notice.value = t('analysis.data.commitInProgress')
   } catch (cause) {
-    report(cause)
+    if (alive && request.value === id) report(cause)
   }
 }
+function toggleWriteback(enabled: boolean) {
+  void act(
+    async () => {
+      governance.value = await client.pbiMeasurePolicy(props.task.id, enabled)
+      notice.value = t(
+        enabled ? 'analysis.pbi.governance.enabledNotice' : 'analysis.pbi.governance.lockedNotice'
+      )
+    },
+    'connection',
+    false
+  )
+}
+function proposeMeasureChange() {
+  const bindingId = selectedBinding.value?.id
+  if (!bindingId || !schema.value) return
+  void act(
+    async () => {
+      await client.pbiMeasurePropose(props.task.id, bindingId, schema.value!, {
+        table: measureDraft.table.trim(),
+        measure: measureDraft.measure.trim(),
+        expression: measureDraft.expression.trim(),
+        formatString: measureDraft.formatString,
+        description: measureDraft.description,
+        reason: measureDraft.reason.trim()
+      })
+      governance.value = await client.pbiMeasureState(props.task.id)
+      measureDraft.measure = ''
+      measureDraft.expression = ''
+      measureDraft.reason = ''
+      notice.value = t('analysis.pbi.governance.proposedNotice')
+    },
+    'connection',
+    false,
+    bindingId
+  )
+}
+function approveProposal(proposal: PbiMeasureProposal) {
+  void act(
+    async () => {
+      await client.pbiMeasureApprove(
+        props.task.id,
+        proposal.id,
+        proposal.diffSha256,
+        reviewerNote.value
+      )
+      governance.value = await client.pbiMeasureState(props.task.id)
+      notice.value = t('analysis.pbi.governance.approvedNotice')
+    },
+    'connection',
+    false
+  )
+}
+function rejectProposal(proposal: PbiMeasureProposal) {
+  void act(
+    async () => {
+      await client.pbiMeasureReject(props.task.id, proposal.id, reviewerNote.value)
+      governance.value = await client.pbiMeasureState(props.task.id)
+      notice.value = t('analysis.pbi.governance.rejectedNotice')
+    },
+    'connection',
+    false
+  )
+}
 onMounted(() => {
-  void Promise.allSettled([client.pbiAuth(), client.pbiBinding(props.task.id)])
-    .then(([a, b]) => {
+  void Promise.allSettled([
+    client.pbiAuth(),
+    client.pbiBinding(props.task.id),
+    client.pbiMeasureState(props.task.id)
+  ])
+    .then(([a, b, g]) => {
       if (!alive) return
       if (a.status === 'fulfilled') {
         auth.value = a.value
@@ -275,8 +390,9 @@ onMounted(() => {
         binding.value = b.value
         if (b.value?.target.kind === props.mode) title.value = b.value.target.model.name
       } else report(b.reason)
+      if (g.status === 'fulfilled') governance.value = g.value
     })
-    .catch(report)
+    .catch((cause) => report(cause))
 })
 onBeforeUnmount(() => {
   alive = false
@@ -610,6 +726,145 @@ onBeforeUnmount(() => {
           >{{ t('analysis.pbi.saveSnapshot') }}</Button
         >
       </div>
+      <details class="governance-box" data-testid="pbi-measure-governance">
+        <summary>{{ t('analysis.pbi.governance.title') }}</summary>
+        <p class="muted">{{ t('analysis.pbi.governance.scopeNote') }}</p>
+        <div class="actions">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="pbi-writeback-toggle"
+            :disabled="disabled"
+            @click="toggleWriteback(!governance.policy.enabled)"
+            >{{
+              t(
+                governance.policy.enabled
+                  ? 'analysis.pbi.governance.disableWriteback'
+                  : 'analysis.pbi.governance.enableWriteback'
+              )
+            }}</Button
+          >
+          <span class="muted" data-testid="pbi-writeback-status">{{
+            t(
+              governance.policy.enabled
+                ? 'analysis.pbi.governance.statusUnlocked'
+                : 'analysis.pbi.governance.statusLocked'
+            )
+          }}</span>
+        </div>
+        <div v-if="schema?.tables.length" class="fields">
+          <label
+            >{{ t('analysis.pbi.governance.table') }}
+            <select
+              v-model="measureDraft.table"
+              data-testid="pbi-measure-table"
+              :disabled="disabled"
+            >
+              <option value="" disabled>{{ t('analysis.pbi.chooseTable') }}</option>
+              <option v-for="item in schema.tables" :key="item.name" :value="item.name">
+                {{ item.name }}
+              </option>
+            </select>
+          </label>
+          <label
+            >{{ t('analysis.pbi.governance.measureName') }}
+            <input
+              v-model="measureDraft.measure"
+              data-testid="pbi-measure-name"
+              maxlength="256"
+              :disabled="disabled"
+            />
+          </label>
+          <label
+            >{{ t('analysis.pbi.governance.expression') }}
+            <textarea
+              v-model="measureDraft.expression"
+              data-testid="pbi-measure-expression"
+              rows="2"
+              :disabled="disabled"
+            />
+          </label>
+          <label
+            >{{ t('analysis.pbi.governance.reason') }}
+            <input
+              v-model="measureDraft.reason"
+              data-testid="pbi-measure-reason"
+              maxlength="1000"
+              :disabled="disabled"
+            />
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="pbi-measure-propose"
+            :disabled="
+              disabled ||
+              !measureDraft.table.trim() ||
+              !measureDraft.measure.trim() ||
+              !measureDraft.expression.trim() ||
+              !measureDraft.reason.trim()
+            "
+            @click="proposeMeasureChange"
+            >{{ t('analysis.pbi.governance.propose') }}</Button
+          >
+        </div>
+        <div
+          v-if="governance.proposals.length"
+          class="proposal-list"
+          data-testid="pbi-measure-proposals"
+        >
+          <label
+            >{{ t('analysis.pbi.governance.reviewerNote') }}
+            <input
+              v-model="reviewerNote"
+              data-testid="pbi-measure-reviewer-note"
+              maxlength="1000"
+              :disabled="disabled"
+            />
+          </label>
+          <article
+            v-for="item in governance.proposals"
+            :key="item.id"
+            class="proposal-item"
+            :data-testid="'pbi-proposal-' + item.id"
+          >
+            <p>
+              <strong>{{ item.table }}[{{ item.measure }}]</strong> ·
+              {{ t('analysis.pbi.governance.status.' + item.status) }}
+            </p>
+            <p class="muted">{{ item.reason }}</p>
+            <ul class="proposal-diff">
+              <li v-for="entry in item.diff.filter((d) => d.changed)" :key="entry.field">
+                <code>{{ entry.field }}</code
+                >: {{ entry.before ?? '∅' }} → {{ entry.after ?? '∅' }}
+              </li>
+            </ul>
+            <div v-if="item.status === 'draft' || item.status === 'approved'" class="actions">
+              <Button
+                v-if="item.status === 'draft'"
+                type="button"
+                size="sm"
+                variant="outline"
+                :data-testid="'pbi-proposal-approve-' + item.id"
+                :disabled="disabled || !governance.policy.enabled"
+                @click="approveProposal(item)"
+                >{{ t('analysis.pbi.governance.approve') }}</Button
+              >
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                :data-testid="'pbi-proposal-reject-' + item.id"
+                :disabled="disabled"
+                @click="rejectProposal(item)"
+                >{{ t('analysis.pbi.governance.reject') }}</Button
+              >
+            </div>
+          </article>
+        </div>
+      </details>
     </template>
   </section>
 </template>
@@ -783,6 +1038,30 @@ th {
   position: sticky;
   top: 0;
   background: var(--background);
+}
+.governance-box {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.governance-box summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.proposal-list {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.proposal-item {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.proposal-diff {
+  margin: 6px 0;
+  padding-left: 16px;
+  font-size: 12px;
 }
 ::selection {
   background: color-mix(in srgb, var(--analysis-blue) 22%, transparent);

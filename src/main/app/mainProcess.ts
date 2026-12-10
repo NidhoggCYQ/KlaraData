@@ -28,13 +28,16 @@ export type { MainProcessControl } from './composition'
 export async function startMainProcess(
   startupWorkloadCoordinator: StartupWorkloadCoordinator,
   startupRunId: string,
-  requestUpdateInstall: (installAction: () => void) => Promise<void>
+  requestUpdateInstall: (installAction: () => void) => Promise<void>,
+  existingSplashWindow?: SplashWindow
 ): Promise<MainProcessControl> {
-  const splashWindow = new SplashWindow()
+  const splashWindow = existingSplashWindow ?? new SplashWindow()
   let mainProcess: MainProcessControl | undefined
   let database: Awaited<ReturnType<typeof initializeMainDatabaseWithRecovery>> | undefined
 
-  await splashWindow.create()
+  if (!existingSplashWindow) {
+    await splashWindow.create()
+  }
 
   try {
     electronApp.setAppUserModelId(PRODUCT_APP_ID)

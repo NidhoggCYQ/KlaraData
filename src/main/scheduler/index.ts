@@ -16,6 +16,8 @@ import type { AgentSettingsPort } from '@/agent/settings'
 import type { z } from 'zod'
 import type { SchedulerDatabase } from './data/database'
 import type { SessionRuntimeEventPort } from '@/session/runtimeEvents'
+import { AnalysisCheckScheduler } from './analysisChecks'
+import { isAnalysisCheckJob } from './jobTarget'
 import { CronExpressionService } from './cronExpressionService'
 import { CronJobDeliveryRouter, type CronJobRemoteDeliveryPort } from './deliveryRouter'
 import { CronJobsRepository } from './repository'
@@ -49,6 +51,7 @@ export interface SchedulerServiceDeps {
 }
 
 export class SchedulerService {
+  readonly analysisChecks: AnalysisCheckScheduler
   private readonly repository: CronJobsRepository
   private readonly schedulerManager: SchedulerProcessManager
   private readonly scheduleService: CronExpressionService
@@ -85,6 +88,12 @@ export class SchedulerService {
       deps.schedulerManager ??
       deps.createSchedulerManager?.(managerDeps) ??
       new SchedulerProcessManager(managerDeps)
+    this.analysisChecks = new AnalysisCheckScheduler(
+      this.repository,
+      this.scheduleService,
+      (reason) => this.reconcileScheduler(reason),
+      () => this.schedulerManager.getStatus().state
+    )
     this.powerMonitor = deps.powerMonitor ?? null
   }
 
@@ -100,6 +109,7 @@ export class SchedulerService {
 
   async stop(): Promise<void> {
     this.started = false
+    this.analysisChecks.stop()
     if (this.powerMonitor) {
       this.powerMonitor.off('resume', this.resumeHandler)
       this.powerMonitor = null
@@ -118,7 +128,7 @@ export class SchedulerService {
   }> {
     await this.reconcileScheduler('list')
     return {
-      jobs: this.repository.listJobs(),
+      jobs: this.repository.listJobs().filter((job) => !isAnalysisCheckJob(job.id)),
       schedulerStatus: this.schedulerManager.getStatus()
     }
   }
@@ -130,6 +140,7 @@ export class SchedulerService {
     job: CronJob
     schedulerStatus: CronJobsSchedulerStatus
   }> {
+    if (input.id && isAnalysisCheckJob(input.id)) throw new Error('Unknown cron job: ' + input.id)
     const draft = this.buildJobDraft(input)
     const jobState = await this.computeJobState(draft, Date.now(), true)
     beforeMutation?.()
@@ -146,7 +157,7 @@ export class SchedulerService {
   }
 
   async delete(id: string, beforeMutation?: () => void): Promise<CronJobsSchedulerStatus> {
-    this.repository.requireJob(id)
+    this.requireAgentJob(id)
     beforeMutation?.()
     this.repository.deleteJob(id)
     return await this.reconcileScheduler('job-delete')
@@ -160,7 +171,7 @@ export class SchedulerService {
     job: CronJob
     schedulerStatus: CronJobsSchedulerStatus
   }> {
-    const existing = this.repository.requireJob(id)
+    const existing = this.requireAgentJob(id)
     const draft = this.buildJobDraft({
       ...existing,
       enabled
@@ -187,7 +198,7 @@ export class SchedulerService {
     run: CronJobRun
     schedulerStatus: CronJobsSchedulerStatus
   }> {
-    const job = this.repository.requireJob(id)
+    const job = this.requireAgentJob(id)
     await this.assertRunnable(job)
     beforeMutation?.()
     const run = this.repository.queueRun({
@@ -207,16 +218,23 @@ export class SchedulerService {
   }
 
   listRuns(jobId: string, limit?: number): CronJobRun[] {
-    this.repository.requireJob(jobId)
+    this.requireAgentJob(jobId)
     return this.repository.listRunsByJob(jobId, limit)
   }
 
   getRun(id: string): CronJobRun {
-    return this.repository.requireRun(id)
+    const run = this.repository.requireRun(id)
+    if (isAnalysisCheckJob(run.jobId)) throw new Error('Unknown cron job run: ' + id)
+    return run
+  }
+
+  private requireAgentJob(id: string) {
+    if (isAnalysisCheckJob(id)) throw new Error('Unknown cron job: ' + id)
+    return this.repository.requireJob(id)
   }
 
   listDeliveries(runId: string): CronJobDeliveryReceipt[] {
-    this.repository.requireRun(runId)
+    this.getRun(runId)
     return this.repository.listDeliveriesByRun(runId)
   }
 
@@ -225,7 +243,10 @@ export class SchedulerService {
   }
 
   async reconcileScheduler(reason = 'manual'): Promise<CronJobsSchedulerStatus> {
-    await this.reconcileStoredSchedules(Date.now())
+    await this.reconcileStoredSchedules(
+      Date.now(),
+      reason === 'startup' || reason === 'system-resume'
+    )
     return await this.schedulerManager.reconcile(reason)
   }
 
@@ -406,8 +427,12 @@ export class SchedulerService {
     }
   }
 
-  private async reconcileStoredSchedules(now: number): Promise<void> {
+  private async reconcileStoredSchedules(now: number, skipExpired: boolean): Promise<void> {
     for (const job of this.repository.listJobs()) {
+      if (isAnalysisCheckJob(job.id)) {
+        this.analysisChecks.reconcile(job, now, skipExpired)
+        continue
+      }
       const state = await this.computeJobState(job, now, false)
       if (
         job.enabled === state.enabled &&
@@ -445,6 +470,12 @@ export class SchedulerService {
     }
     if (!job) {
       this.repository.markRunFailed(event.runId, `Unknown cron job: ${event.jobId}`)
+      return
+    }
+
+    if (run.jobId !== job.id) return
+    if (isAnalysisCheckJob(job.id)) {
+      await this.analysisChecks.execute(job, run)
       return
     }
 

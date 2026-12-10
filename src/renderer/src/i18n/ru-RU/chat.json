@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " и ещё {count}",
     "unnamedFile": "файл без имени",
     "audioInputUnsupportedTitle": "Текущая модель не поддерживает аудиовложения",
-    "audioInputUnsupportedDescription": "Модель {model} не поддерживает аудиоввод. Пропущено аудиофайлов: {count}."
+    "audioInputUnsupportedDescription": "Модель {model} не поддерживает аудиоввод. Пропущено аудиофайлов: {count}.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Возобновить очередь",
@@ -342,7 +349,9 @@
     "stale": "Устарело после смены модели, окна или сжатия"
   },
   "newThread": {
-    "title": "Создавайте и исследуйте"
+    "title": "Создавайте и исследуйте",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "Разрешения по умолчанию",

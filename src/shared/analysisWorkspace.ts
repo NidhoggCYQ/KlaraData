@@ -16,7 +16,7 @@ export type AnalysisWorkspaceEntry = z.infer<typeof AnalysisWorkspaceEntrySchema
 export const AnalysisToolRecordSchema = z.object({
   id: z.string(),
   tool: z.string(),
-  state: z.enum(['running', 'succeeded', 'failed', 'interrupted']),
+  state: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'interrupted']),
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable()

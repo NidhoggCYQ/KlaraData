@@ -244,4 +244,24 @@ describe('BrowserPanel', () => {
     expect(browserClient.attachCurrentWindow).not.toHaveBeenCalled()
     expect(browserClient.updateCurrentWindowBounds).not.toHaveBeenCalled()
   })
+
+  it('shows a readable error banner when browser navigation fails and allows dismissing it', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { wrapper, browserClient } = await setup()
+    browserClient.loadUrl.mockRejectedValueOnce(
+      new Error('Unsupported browser URL protocol "file:"')
+    )
+
+    const input = wrapper.get('input')
+    await input.setValue('file:///C:/Windows/win.ini')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const banner = wrapper.get('[data-testid="browser-panel-error"]')
+    expect(banner.text()).toContain('Unsupported browser URL protocol')
+
+    await wrapper.get('[data-testid="browser-panel-error-dismiss"]').trigger('click')
+    expect(wrapper.find('[data-testid="browser-panel-error"]').exists()).toBe(false)
+    consoleSpy.mockRestore()
+  })
 })

@@ -5,6 +5,7 @@
     :description="t('settings.data.privacyDescription')"
   >
     <div class="flex w-full flex-col gap-4">
+      <AnalysisProjectBackupCard />
       <div
         data-testid="database-encryption-section"
         class="rounded-xl border border-border bg-card/30 p-4"
@@ -1089,6 +1090,7 @@ import {
 import { notifyRenderer } from '@renderer-notifications/rendererNotificationPort'
 import PrivacySettingsSection from './common/PrivacySettingsSection.vue'
 import SettingsPageShell from './control-center/SettingsPageShell.vue'
+import AnalysisProjectBackupCard from './AnalysisProjectBackupCard.vue'
 import ProviderConfigImportDialog from './ProviderConfigImportDialog.vue'
 import BrowserDataImportDialog from './BrowserDataImportDialog.vue'
 import { settingsLeaveGuard } from '../services/settingsLeaveGuard'

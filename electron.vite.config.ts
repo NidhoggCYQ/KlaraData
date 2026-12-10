@@ -37,7 +37,7 @@ export default defineConfig({
         external: ['sharp', '@duckdb/node-api'],
         output: {
           entryFileNames: '[name].js',
-          chunkFileNames: 'chunks/[name]-[hash].js',
+          chunkFileNames: '[name]-[hash].js',
           manualChunks: undefined
         }
       }

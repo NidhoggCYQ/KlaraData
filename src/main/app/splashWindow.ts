@@ -23,9 +23,14 @@ import {
   type DatabaseUnlockReason
 } from '@shared/contracts/databaseSecurity'
 import { activateAppOnMac } from '@/lib/activateApp'
+import { PRODUCT_NAME } from '@shared/productIdentity'
 import { SPLASH_DEBUG_MODE_CHANNEL, type SplashDebugMode } from '@shared/contracts/splash'
 
-const SPLASH_SHOW_DELAY_MS = 200
+const SPLASH_SHOW_DELAY_MS = 0
+const SPLASH_LOADING_WIDTH = 380
+const SPLASH_LOADING_HEIGHT = 264
+const SPLASH_DIALOG_WIDTH = 440
+const SPLASH_DIALOG_HEIGHT = 410
 
 export class SplashWindow {
   private splashWindow: BrowserWindow | null = null
@@ -48,6 +53,7 @@ export class SplashWindow {
   private splashLoadCanceled = false
   private splashLoadPromise: Promise<void> | null = null
   private splashShowDelayTimer: ReturnType<typeof setTimeout> | null = null
+  private splashVisibleResolvers: Array<() => void> = []
   private debugMode: SplashDebugMode | null = null
   constructor() {
     this.setupDatabaseUnlockListeners()
@@ -73,23 +79,25 @@ export class SplashWindow {
 
     this.splashReadyToShow = false
     this.splashDidFinishLoad = false
-    this.splashShowDelayElapsed = false
+    this.splashShowDelayElapsed = SPLASH_SHOW_DELAY_MS <= 0
     this.suppressSplashShow = false
     this.forceShowWhenLoaded = false
     this.splashLoadCanceled = false
     this.splashLoadPromise = null
     this.clearSplashShowDelayTimer()
-    this.splashShowDelayTimer = setTimeout(() => {
-      this.splashShowDelayElapsed = true
-      this.maybeShowSplash()
-    }, SPLASH_SHOW_DELAY_MS)
+    if (SPLASH_SHOW_DELAY_MS > 0) {
+      this.splashShowDelayTimer = setTimeout(() => {
+        this.splashShowDelayElapsed = true
+        this.maybeShowSplash()
+      }, SPLASH_SHOW_DELAY_MS)
+    }
 
     const iconFile = nativeImage.createFromPath(process.platform === 'win32' ? iconWin : icon)
 
     try {
       this.splashWindow = new BrowserWindow({
-        width: 420,
-        height: 340,
+        width: SPLASH_LOADING_WIDTH,
+        height: SPLASH_LOADING_HEIGHT,
         icon: iconFile,
         resizable: false,
         movable: false,
@@ -175,6 +183,7 @@ export class SplashWindow {
 
     return await new Promise((resolve) => {
       this.unlockRequest = { requestId, payload: requestPayload, resolve }
+      this.resizeForDialogMode()
       this.forceShowSplash({ skipDelay: true })
       this.emitDatabaseUnlockState()
     })
@@ -196,6 +205,7 @@ export class SplashWindow {
 
     return await new Promise((resolve) => {
       this.recoveryRequest = { requestId, payload: requestPayload, resolve }
+      this.resizeForDialogMode()
       this.forceShowSplash({ skipDelay: true })
       this.emitDatabaseUnlockState()
     })
@@ -206,8 +216,25 @@ export class SplashWindow {
     if (!this.splashWindow || this.splashWindow.isDestroyed()) {
       await this.create()
     }
+    if (mode === 'unlock' || mode === 'recovery') {
+      this.resizeForDialogMode()
+    } else {
+      this.resizeForLoadingMode()
+    }
     this.forceShowSplash({ skipDelay: true })
     this.emitDebugMode()
+  }
+
+  private resizeForDialogMode(): void {
+    if (!this.splashWindow || this.splashWindow.isDestroyed()) return
+    this.splashWindow.setSize(SPLASH_DIALOG_WIDTH, SPLASH_DIALOG_HEIGHT, false)
+    this.splashWindow.center()
+  }
+
+  private resizeForLoadingMode(): void {
+    if (!this.splashWindow || this.splashWindow.isDestroyed()) return
+    this.splashWindow.setSize(SPLASH_LOADING_WIDTH, SPLASH_LOADING_HEIGHT, false)
+    this.splashWindow.center()
   }
 
   async closeDebugScenario(): Promise<boolean> {
@@ -245,8 +272,8 @@ export class SplashWindow {
 
     try {
       if (this.splashWindow.isVisible() && !options.skipTransition) {
-        // Add a small delay for smooth transition when the splash is actually visible.
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        // Brief handoff delay so the main window finishes its first paint before splash fades out.
+        await new Promise((resolve) => setTimeout(resolve, 180))
       }
 
       this.splashWindow.close()
@@ -259,6 +286,30 @@ export class SplashWindow {
   /**
    * Check if splash window is currently visible
    */
+  waitUntilVisible(timeoutMs = 350): Promise<void> {
+    if (this.isVisible() || this.suppressSplashShow || !this.splashWindow) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        this.splashVisibleResolvers = this.splashVisibleResolvers.filter((fn) => fn !== done)
+        resolve()
+      }, timeoutMs)
+      this.splashVisibleResolvers.push(done)
+    })
+  }
+
+  private resolveVisibleWaiters(): void {
+    if (this.splashVisibleResolvers.length === 0) return
+    const waiters = this.splashVisibleResolvers.splice(0)
+    for (const resolve of waiters) {
+      resolve()
+    }
+  }
   isVisible(): boolean {
     return (
       this.splashWindow !== null &&
@@ -430,6 +481,7 @@ export class SplashWindow {
     this.splashWindow.show()
     this.splashWindow.focus()
     activateAppOnMac()
+    this.resolveVisibleWaiters()
   }
 
   private markSplashLoaded(): void {
@@ -559,7 +611,7 @@ export class SplashWindow {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DeepChat</title>
+    <title>${PRODUCT_NAME}</title>
     <style>
       * { box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; background: transparent; color: #fff; overflow: hidden; }
@@ -583,7 +635,7 @@ export class SplashWindow {
   <body>
     <div class="shell">
       <form id="panel" class="panel">
-        <div class="title">DeepChat</div>
+        <div class="title">${PRODUCT_NAME}</div>
         <div id="subtitle" class="subtitle">Unlocking local database</div>
         <label id="label" for="password" hidden>SQLite password</label>
         <input id="password" type="password" autocomplete="current-password" hidden />
@@ -593,7 +645,7 @@ export class SplashWindow {
           <button id="empty" type="button" hidden>Start empty</button>
           <button id="quit" type="button">Quit</button>
         </div>
-        <p id="hint" class="hint">DeepChat is reading the saved password from the system credential store.</p>
+        <p id="hint" class="hint">Reading the saved password from the system credential store.</p>
       </form>
     </div>
     <script>
@@ -625,7 +677,7 @@ export class SplashWindow {
           password.hidden = true
           actions.hidden = true
           subtitle.textContent = 'Unlocking local database'
-          hint.textContent = 'DeepChat is starting.'
+          hint.textContent = '${PRODUCT_NAME} is starting.'
           return
         }
         if (mode === 'system-unlock') {
@@ -633,7 +685,7 @@ export class SplashWindow {
           password.hidden = true
           actions.hidden = true
           subtitle.textContent = 'Unlocking local database'
-          hint.textContent = 'DeepChat is reading the saved password from the system credential store.'
+          hint.textContent = 'Reading the saved password from the system credential store.'
           return
         }
         if (mode === 'recovery') {
@@ -761,7 +813,7 @@ export class SplashWindow {
       splash && splash.onUnlockProgress((payload) => {
         if (payload && payload.active && !requestId) {
           subtitle.textContent = 'Unlocking local database'
-          hint.textContent = 'DeepChat is reading the saved password from the system credential store.'
+          hint.textContent = 'Reading the saved password from the system credential store.'
         }
       })
     </script>

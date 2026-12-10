@@ -149,6 +149,75 @@ export const PbiProvenanceSchema = z
     schemaSha256: z.string().optional()
   })
   .strict()
+export const PbiMeasureSnapshotSchema = z
+  .object({
+    expression: z.string().trim().min(1).max(20000),
+    formatString: z.string().max(200).default(''),
+    description: z.string().max(2000).default('')
+  })
+  .strict()
+export const PbiMeasureDraftSchema = z
+  .object({
+    table: z.string().trim().min(1).max(256),
+    measure: z.string().trim().min(1).max(256),
+    expression: z.string().trim().min(1).max(20000),
+    formatString: z.string().max(200).default(''),
+    description: z.string().max(2000).default(''),
+    reason: z.string().trim().min(1).max(1000)
+  })
+  .strict()
+export const PbiMeasureDiffFieldSchema = z.object({
+  field: z.enum(['expression', 'formatString', 'description']),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  changed: z.boolean()
+})
+export const PbiMeasureProposalStatusSchema = z.enum([
+  'draft',
+  'approved',
+  'applied',
+  'rejected',
+  'rolled_back'
+])
+export const PbiMeasureApprovalSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  approvedAt: z.string(),
+  expiresAt: z.string(),
+  reviewerNote: z.string().max(1000)
+})
+export const PbiMeasureProposalSchema = z.object({
+  id: z.string().uuid(),
+  taskId: z.string().uuid(),
+  bindingId: z.string().uuid(),
+  modelName: z.string(),
+  targetKind: z.enum(['local', 'cloud']),
+  table: z.string(),
+  measure: z.string(),
+  action: z.enum(['create', 'update']),
+  before: PbiMeasureSnapshotSchema.nullable(),
+  after: PbiMeasureSnapshotSchema,
+  diff: z.array(PbiMeasureDiffFieldSchema),
+  diffSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  schemaSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  status: PbiMeasureProposalStatusSchema,
+  reason: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  approval: PbiMeasureApprovalSchema.nullable(),
+  decisionNote: z.string().nullable(),
+  appliedAt: z.string().nullable(),
+  rolledBackAt: z.string().nullable(),
+  rollbackOfProposalId: z.string().uuid().nullable()
+})
+export const PbiWritebackPolicySchema = z.object({
+  enabled: z.boolean(),
+  fabricDeferred: z.literal(true),
+  updatedAt: z.string().nullable()
+})
+export const PbiMeasureGovernanceStateSchema = z.object({
+  policy: PbiWritebackPolicySchema,
+  proposals: z.array(PbiMeasureProposalSchema)
+})
 export type PbiApplication = z.infer<typeof PbiApplicationSchema>
 export type PbiAccount = z.infer<typeof PbiAccountSchema>
 export type PbiAuthStatus = z.infer<typeof PbiAuthStatusSchema>
@@ -161,3 +230,9 @@ export type PbiTable = z.infer<typeof PbiTableSchema>
 export type PbiQuery = z.infer<typeof PbiQuerySchema>
 export type PbiProgress = z.infer<typeof PbiProgressSchema>
 export type PbiProvenance = z.infer<typeof PbiProvenanceSchema>
+export type PbiMeasureSnapshot = z.infer<typeof PbiMeasureSnapshotSchema>
+export type PbiMeasureDraft = z.infer<typeof PbiMeasureDraftSchema>
+export type PbiMeasureDiffField = z.infer<typeof PbiMeasureDiffFieldSchema>
+export type PbiMeasureProposal = z.infer<typeof PbiMeasureProposalSchema>
+export type PbiWritebackPolicy = z.infer<typeof PbiWritebackPolicySchema>
+export type PbiMeasureGovernanceState = z.infer<typeof PbiMeasureGovernanceStateSchema>

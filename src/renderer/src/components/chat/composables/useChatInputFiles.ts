@@ -16,6 +16,31 @@ export interface PromptFileItem {
   createdAt: number
 }
 
+const MAX_CHAT_ATTACHMENT_BYTES = 30 * 1024 * 1024
+
+type AttachmentErrorReasonCode =
+  | 'FILE_EMPTY'
+  | 'FILE_TOO_LARGE'
+  | 'FILE_UNSUPPORTED'
+  | 'FILE_CORRUPTED'
+  | 'FILE_UNREADABLE'
+
+const ATTACHMENT_ERROR_REASON_KEYS: Record<AttachmentErrorReasonCode, string> = {
+  FILE_EMPTY: 'chat.input.fileUploadReason.empty',
+  FILE_TOO_LARGE: 'chat.input.fileUploadReason.tooLarge',
+  FILE_UNSUPPORTED: 'chat.input.fileUploadReason.unsupported',
+  FILE_CORRUPTED: 'chat.input.fileUploadReason.corrupted',
+  FILE_UNREADABLE: 'chat.input.fileUploadReason.unreadable'
+}
+
+function extractAttachmentErrorCode(error: unknown): AttachmentErrorReasonCode | null {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  const match = message.match(
+    /\[(FILE_EMPTY|FILE_TOO_LARGE|FILE_UNSUPPORTED|FILE_CORRUPTED|FILE_UNREADABLE)\]/
+  )
+  return (match?.[1] as AttachmentErrorReasonCode | undefined) ?? null
+}
+
 export function useChatInputFiles(
   fileInput: Ref<HTMLInputElement | undefined>,
   emit: (event: 'file-upload', files: MessageFile[]) => void,
@@ -38,25 +63,47 @@ export function useChatInputFiles(
     return `${visibleNames}${t('chat.input.fileUploadFailedMore', { count: remainingCount })}`
   }
 
-  const showFileProcessingError = (fileNames: string[]) => {
+  const showFileProcessingError = (
+    fileNames: string[],
+    reasonCodes: AttachmentErrorReasonCode[] = []
+  ) => {
     if (fileNames.length === 0) {
       return
     }
+
+    const baseDescription = t('chat.input.fileUploadFailedDesc', {
+      count: fileNames.length,
+      names: formatFailedFileNames(fileNames)
+    })
+    const uniqueReasons = Array.from(new Set(reasonCodes)).map((code) =>
+      t(ATTACHMENT_ERROR_REASON_KEYS[code])
+    )
+    const description =
+      uniqueReasons.length > 0
+        ? `${baseDescription} (${uniqueReasons.join('; ')})`
+        : baseDescription
 
     notifyRenderer({
       kind: 'error',
       code: 'chat.attachment.processingFailed',
       title: t('chat.input.fileUploadFailed'),
-      description: t('chat.input.fileUploadFailedDesc', {
-        count: fileNames.length,
-        names: formatFailedFileNames(fileNames)
-      })
+      description
     })
   }
 
-  const processFile = async (file: File, isImage: boolean = false): Promise<MessageFile | null> => {
+  const processFile = async (
+    file: File,
+    isImage: boolean = false,
+    onError?: (error: unknown) => void
+  ): Promise<MessageFile | null> => {
     try {
       if (isImage || file.type.startsWith('image/')) {
+        if (file.size === 0) {
+          throw new Error(`[FILE_EMPTY] Image file is empty: ${getDisplayFileName(file)}`)
+        }
+        if (file.size > MAX_CHAT_ATTACHMENT_BYTES) {
+          throw new Error(`[FILE_TOO_LARGE] Image file exceeds limit: ${getDisplayFileName(file)}`)
+        }
         const base64 = (await imageFileToBase64(file)) as string
         const imageInfo = await getClipboardImageInfo(file)
 
@@ -89,12 +136,16 @@ export function useChatInputFiles(
       const mimeType = await fileClient.getMimeType(path)
       return await fileClient.prepareFile(path, mimeType)
     } catch (error) {
+      onError?.(error)
       console.error('File processing failed:', error)
       return null
     }
   }
 
-  const processDroppedFile = async (file: File): Promise<MessageFile | null> => {
+  const processDroppedFile = async (
+    file: File,
+    onError?: (error: unknown) => void
+  ): Promise<MessageFile | null> => {
     try {
       const path = fileClient.getPathForFile(file)
       if (!path) {
@@ -111,6 +162,7 @@ export function useChatInputFiles(
       const mimeType = await fileClient.getMimeType(path)
       return await fileClient.prepareFile(path, mimeType)
     } catch (error) {
+      onError?.(error)
       console.error('Dropped file processing failed:', error)
       return null
     }
@@ -120,18 +172,26 @@ export function useChatInputFiles(
 
   const processIncomingFiles = async (
     files: FileList,
-    processor: (file: File) => Promise<MessageFile | null>
+    processor: (file: File, onError: (error: unknown) => void) => Promise<MessageFile | null>
   ) => {
     let addedCount = 0
     const failedFileNames: string[] = []
+    const reasonCodes: AttachmentErrorReasonCode[] = []
 
     for (const file of Array.from(files)) {
-      const fileInfo = await processor(file)
+      let lastError: unknown = null
+      const fileInfo = await processor(file, (error) => {
+        lastError = error
+      })
       if (fileInfo) {
         selectedFiles.value.push(fileInfo)
         addedCount += 1
       } else {
         failedFileNames.push(getDisplayFileName(file))
+        const reasonCode = extractAttachmentErrorCode(lastError)
+        if (reasonCode) {
+          reasonCodes.push(reasonCode)
+        }
       }
     }
 
@@ -139,14 +199,14 @@ export function useChatInputFiles(
       emitFiles()
     }
 
-    showFileProcessingError(failedFileNames)
+    showFileProcessingError(failedFileNames, reasonCodes)
   }
 
   const handleFileSelect = async (e: Event) => {
     const files = (e.target as HTMLInputElement).files
 
     if (files && files.length > 0) {
-      await processIncomingFiles(files, (file) => processFile(file))
+      await processIncomingFiles(files, (file, onError) => processFile(file, false, onError))
     }
 
     if (e.target) {
@@ -160,7 +220,9 @@ export function useChatInputFiles(
 
     const files = e.clipboardData?.files
     if (files && files.length > 0) {
-      await processIncomingFiles(files, (file) => processFile(file, file.type.startsWith('image/')))
+      await processIncomingFiles(files, (file, onError) =>
+        processFile(file, file.type.startsWith('image/'), onError)
+      )
     }
   }
 

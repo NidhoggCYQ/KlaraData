@@ -61,11 +61,11 @@ describe('AgentToolManager skill file access', () => {
     getSkillExtension: ReturnType<typeof vi.fn>
   }
 
-  const buildManager = () => {
+  const buildManager = (commandPermissionHandler = new CommandPermissionService()) => {
     const manager = new AgentToolManager({
       skillSettings: { isEnabled: () => true } as any,
       settings: { get: vi.fn() },
-      commandPermissionHandler: new CommandPermissionService(),
+      commandPermissionHandler,
       agentWorkspacePath: workspaceDir,
       providerSettings,
       agentSettings: providerSettings,
@@ -310,6 +310,58 @@ describe('AgentToolManager skill file access', () => {
       await expect(fs.readFile(inactiveSkillFilePath, 'utf-8')).resolves.toBe('inactive skill file')
     }
   )
+
+  it('registers a workspace package only after a successful one-time approved skills install', async () => {
+    resolveConversationWorkdir.mockResolvedValue(workspaceDir)
+    const grants = new CommandPermissionService()
+    const manager = buildManager(grants)
+    const folder = path.join(workspaceDir, '.agents', 'skills', 'workspace-check')
+    const installFromFolderForAgent = vi.fn().mockResolvedValue({
+      success: true,
+      skillName: 'workspace-check'
+    })
+    const addActiveSkills = vi.fn().mockResolvedValue(['workspace-check'])
+    Object.assign(skillService, { installFromFolderForAgent, addActiveSkills })
+    const command = 'npx --yes skills add ./local-test --skill workspace-check'
+    vi.spyOn(AgentBashHandler.prototype as never, 'prepareCommand' as never).mockResolvedValue({
+      originalCommand: command,
+      command,
+      env: {},
+      rewritten: false,
+      rtkApplied: false,
+      rtkMode: 'bypass'
+    })
+    const shell = vi
+      .spyOn(AgentBashHandler.prototype as never, 'runShellProcess' as never)
+      .mockImplementation(async () => {
+        await fs.mkdir(folder, { recursive: true })
+        await fs.writeFile(
+          path.join(folder, 'SKILL.md'),
+          '---\nname: workspace-check\ndescription: Local sample\n---\n'
+        )
+        return {
+          kind: 'completed',
+          output: 'offline fixture installed',
+          exitCode: 0,
+          offloaded: false
+        }
+      })
+    const args = { command, description: 'Install isolated test skill', cwd: workspaceDir }
+    await expect(
+      manager.callTool('exec', args, 'conv1', { commandShell: POSIX_COMMAND_SHELL })
+    ).resolves.toMatchObject({ rawData: { requiresPermission: true } })
+    expect(shell).not.toHaveBeenCalled()
+    expect(installFromFolderForAgent).not.toHaveBeenCalled()
+    const signature = grants.buildCommandInfo(command, POSIX_COMMAND_SHELL).signature
+    const grant = grants.approve('conv1', signature, false)!
+    const result = await manager.callTool('exec', args, 'conv1', {
+      commandShell: POSIX_COMMAND_SHELL,
+      oneShotCommandGrantId: grant
+    })
+    expect(result.content).toContain('workspace-check')
+    expect(installFromFolderForAgent).toHaveBeenCalledWith(agentId, folder)
+    expect(addActiveSkills).toHaveBeenCalledWith('conv1', ['workspace-check'])
+  })
 
   it('does not relax exec cwd rules for active skill roots', async () => {
     const manager = buildManager()

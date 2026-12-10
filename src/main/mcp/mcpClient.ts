@@ -257,6 +257,7 @@ export class McpClient {
   private connectPromise: Promise<void> | null = null
   private startupAttempt = 0
   private lifecycleStatus: McpServerLifecycleStatus = 'stopped'
+  private lastError: string | undefined
   private connectAborted = false
   private npmRegistry: string | null = null
   private uvRegistry: string | null = null
@@ -456,6 +457,7 @@ export class McpClient {
   }
 
   private async performConnect(attempt: number, phase: McpServerStatusPhase): Promise<void> {
+    this.lastError = undefined
     const transportType = this.serverConfig.type
     const useModernNegotiation =
       !this.serverConfig.forceLegacyWire && (transportType === 'stdio' || transportType === 'http')
@@ -697,6 +699,10 @@ export class McpClient {
       )
       const connectedClient = this.client
       connectedClient.onerror = (error) => {
+        const message = error instanceof Error ? error.message : String(error || 'Unknown error')
+        if (message) {
+          this.lastError = message.slice(0, 2048)
+        }
         console.warn(`[MCP] Protocol error from ${this.serverName}:`, error)
       }
       connectedClient.onclose = () => {
@@ -706,9 +712,12 @@ export class McpClient {
         this.client = null
         this.transport = null
         this.isConnected = false
-        this.emitServerStatusChanged('stopped', {
+        const disconnectMessage =
+          this.lastError || 'The MCP server process disconnected unexpectedly'
+        this.lastError = disconnectMessage.slice(0, 2048)
+        this.emitServerStatusChanged('failed', {
           reason: 'connect-error',
-          message: 'The MCP server closed the connection'
+          message: this.lastError
         })
       }
 
@@ -749,6 +758,7 @@ export class McpClient {
       }
 
       this.isConnected = true
+      this.lastError = undefined
       if (useModernNegotiation) {
         const era = this.client.getProtocolEra()
         this.probe =
@@ -781,12 +791,14 @@ export class McpClient {
         }
       }
       console.error(`Failed to connect to MCP server ${this.serverName}:`, error)
+      const failureMessage = error instanceof Error ? error.message : String(error)
+      this.lastError = failureMessage.slice(0, 2048)
 
       this.emitServerStatusChanged('failed', {
         phase,
         attempt,
         reason: error instanceof McpConnectionHardTimeoutError ? 'hard-timeout' : 'connect-error',
-        message: error instanceof Error ? error.message : String(error)
+        message: this.lastError
       })
 
       throw error
@@ -795,6 +807,7 @@ export class McpClient {
 
   // 断开与 MCP 服务器的连接
   async disconnect(): Promise<void> {
+    this.lastError = undefined
     if (!this.client && !this.transport && !this.connectPromise) {
       return
     }
@@ -1840,6 +1853,7 @@ export class McpClient {
       transport,
       connectionState,
       lifecycleStatus: this.lifecycleStatus,
+      ...(this.lastError ? { lastError: this.lastError.slice(0, 2048) } : {}),
       era: client?.getProtocolEra() ?? 'unknown',
       protocolVersion: client?.getNegotiatedProtocolVersion(),
       serverImplementation: serverVersion

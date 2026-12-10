@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
 import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -379,7 +380,15 @@ function resolveUnpackedAppRoot(appPath: string): string {
   if (path.basename(appPath) === 'app.asar') {
     return path.join(path.dirname(appPath), 'app.asar.unpacked')
   }
-  return path.join(appPath, 'app.asar.unpacked')
+  const nestedUnpacked = path.join(appPath, 'app.asar.unpacked')
+  if (existsSync(nestedUnpacked)) {
+    return nestedUnpacked
+  }
+  const siblingUnpacked = path.join(path.dirname(appPath), 'app.asar.unpacked')
+  if (existsSync(siblingUnpacked)) {
+    return siblingUnpacked
+  }
+  return nestedUnpacked
 }
 
 function resolveManifestPath(rootDir: string, relativePath: string): string {

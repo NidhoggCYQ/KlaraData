@@ -100,6 +100,27 @@
     "defaultModel": {
       "title": "기본 모델",
       "chatModel": "기본 채팅 모델"
+    },
+    "loggingAudit": {
+      "title": "Local Profile Isolation & Privacy Log Audit",
+      "policyDescription": "Main-process JSONL logs enforce a strict v1 allowlist schema without free-form payload text, and request previews mask auth headers and API keys.",
+      "refresh": "Re-check",
+      "loadError": "Unable to load local logging and directory diagnostics.",
+      "profileIsolation": "Profile isolation",
+      "isolatedOk": "Isolated inside current app profile",
+      "isolatedAttention": "Directory boundary requires attention",
+      "privacyMode": "Privacy mode",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "userDataDir": "Local profile directory",
+      "logsDir": "Local log directory",
+      "fileMissing": "Not created yet",
+      "fileSummary": "{size} · {valid} valid · {invalid} invalid · {sensitive} sensitive hit(s)",
+      "status": {
+        "clean": "Verified",
+        "empty": "No logs yet",
+        "attention": "Needs attention"
+      }
     }
   },
   "notificationsHooks": {
@@ -575,7 +596,35 @@
         "outputTokens": "필터링된 출력"
       }
     },
-    "unavailable": "해당 없음"
+    "unavailable": "해당 없음",
+    "analysisChecks": {
+      "title": "Task Integrity Checks",
+      "description": "Summary of scheduled and manual integrity checks across tasks in this profile.",
+      "scheduledBadge": "{count} scheduled",
+      "activeBadge": "{count} running",
+      "empty": "No scheduled checks or check runs recorded in this profile yet. Configure daily checks or run a check from Task Files.",
+      "loadError": "Unable to load task check statistics. Please refresh and try again.",
+      "taskCounts": "{total} runs · {completed} passed · {failed} issues · {cancelled} cancelled",
+      "lastRunAt": "Last run {time}",
+      "neverRun": "Not run yet",
+      "historyTitle": "Check history · {task}",
+      "historyEmpty": "No check runs recorded for this task yet.",
+      "summary": {
+        "totalRuns": "Total runs",
+        "completedRuns": "Passed",
+        "failedRuns": "Needs attention",
+        "cancelledRuns": "Cancelled"
+      },
+      "schedule": {
+        "enabled": "Daily {time}",
+        "paused": "Paused ({time})",
+        "manualOnly": "Manual only"
+      },
+      "actions": {
+        "viewHistory": "View history",
+        "hideHistory": "Hide history"
+      }
+    }
   },
   "modelConfigItem": {
     "chatFallbackWarning": "약한 Agent 기능: 레거시 폴백 도구 호출만 지원",
@@ -1661,7 +1710,8 @@
       "cache": "캐시",
       "subscriptions": "구독",
       "auth": "인가",
-      "copy": "진단 정보 복사"
+      "copy": "진단 정보 복사",
+      "lastError": "Last error"
     }
   },
   "cronJobs": {
@@ -3281,7 +3331,9 @@
     "agentScopeUnsupported": "에이전트별 확장 기능은 DeepChat 에이전트에서만 사용할 수 있습니다.",
     "scopeGlobalPlugins": "이 페이지는 앱 전역 설정입니다. 공식 플러그인의 설치·활성화·프로세스 상태는 모든 DeepChat 에이전트에서 공유됩니다.",
     "scopeCurrentAgent": "이 페이지는 에이전트 정책입니다. 변경 사항은 “{agent}”의 Skills/MCP 사용 가능 여부에만 영향을 주며, 전역 설치에는 영향을 주지 않습니다.",
-    "currentAgentFallback": "현재 에이전트"
+    "currentAgentFallback": "현재 에이전트",
+    "backToWorkbench": "Back to Workbench",
+    "openSettingsSecurity": "Credentials & Permissions"
   },
   "debug": {
     "description": "모의 상태와 안내 흐름을 미리 보기 위한 개발 전용 도구입니다.",

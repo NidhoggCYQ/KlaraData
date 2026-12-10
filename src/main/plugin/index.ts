@@ -465,6 +465,12 @@ export class PluginService implements PluginServicePort {
     this.registerSettingsContributions(plugin)
 
     if (runtime && runtime.state !== 'installed' && runtime.state !== 'running') {
+      if (plugin.manifest.runtime?.adapter === 'cua-embedded-v1') {
+        throw new Error(
+          runtime.lastError ||
+            `Runtime "${runtime.displayName}" (${runtime.runtimeId}) is unavailable (${runtime.state}).`
+        )
+      }
       return
     }
 
@@ -874,6 +880,7 @@ export class PluginService implements PluginServicePort {
       runtimeId: runtime.id,
       displayName: runtime.displayName,
       state: 'missing',
+      lastError: `Runtime "${runtime.displayName}" (${runtime.id}) is not installed or bundled for ${this.platform}/${this.arch}.`,
       checkedAt
     }
   }

@@ -135,6 +135,7 @@ export function createSessionRoutes(deps: {
   usageStats: Pick<UsageStatsService, 'getDashboard'>
   rtkRuntime: { retryHealthCheck(): Promise<unknown> }
   tapeInspectorHeadWatcher: Pick<TapeInspectorHeadWatcher, 'subscribe' | 'unsubscribe'>
+  onBrowserToolsDisabled?: (sessionId: string) => Promise<void> | void
 }): DeepchatRouteMap {
   const submissionCancellations = new SubmissionCancellationRegistry()
   const sessionService = new SessionService({
@@ -831,11 +832,18 @@ export function createSessionRoutes(deps: {
       sessionsUpdateDisabledAgentToolsRoute.name,
       async (rawInput) => {
         const input = sessionsUpdateDisabledAgentToolsRoute.input.parse(rawInput)
+        const disabledAgentTools = await deps.assignment.updateSessionDisabledAgentTools(
+          input.sessionId,
+          input.disabledAgentTools
+        )
+        if (
+          disabledAgentTools.includes('yobrowser') ||
+          (disabledAgentTools.includes('load_url') && disabledAgentTools.includes('cdp_send'))
+        ) {
+          await deps.onBrowserToolsDisabled?.(input.sessionId)
+        }
         return sessionsUpdateDisabledAgentToolsRoute.output.parse({
-          disabledAgentTools: await deps.assignment.updateSessionDisabledAgentTools(
-            input.sessionId,
-            input.disabledAgentTools
-          )
+          disabledAgentTools
         })
       }
     ],

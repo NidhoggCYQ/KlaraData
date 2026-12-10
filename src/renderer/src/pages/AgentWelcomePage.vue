@@ -2,7 +2,7 @@
   <div class="h-full w-full flex flex-col window-drag-region">
     <div class="flex-1 flex flex-col items-center justify-center px-6">
       <div class="mb-5">
-        <img src="@/assets/logo-dark.png" class="w-16 h-16" loading="lazy" />
+        <SemaPathMark size="lg" />
       </div>
 
       <h1 class="mb-10 text-3xl font-semibold text-foreground">
@@ -52,6 +52,7 @@ import { useI18n } from 'vue-i18n'
 import { createSettingsClient } from '@api/SettingsClient'
 import { useAgentStore } from '@/stores/ui/agent'
 import AgentAvatar from '@/components/icons/AgentAvatar.vue'
+import SemaPathMark from '@/components/icons/SemaPathMark.vue'
 
 const { t } = useI18n()
 const settingsClient = createSettingsClient()

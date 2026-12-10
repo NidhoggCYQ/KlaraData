@@ -523,6 +523,11 @@ export function createMainSchemaCatalog(db: Database.Database): MainSchemaCatalo
   const createTables: BaseTable[] = [
     new AnalysisTasksTable(db),
     new AnalysisReportsTable(db),
+    new AnalysisSessionsTable(db),
+    new AnalysisToolOperationsTable(db),
+    new AnalysisContextsTable(db),
+    new AnalysisUiTable(db),
+    new FileExecutionsTable(db),
     acpSessions,
     acpTurns,
     environments,

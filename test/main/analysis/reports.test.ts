@@ -333,6 +333,41 @@ describe('Report persistence, idempotency and recovery', () => {
     )
     expect(renderer.render).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    'analysis-report/1',
+    'analysis-report/2',
+    'analysis-report/3',
+    'analysis-report/4',
+    'analysis-report/5',
+    'analysis-report/6',
+    'analysis-report/7',
+    'analysis-report/8',
+    'analysis-report/9',
+    'analysis-report/10'
+  ] as const)(
+    'retries a stored %s report from its existing HTML after a missing PDF',
+    async (legacyVersion) => {
+      const { service, renderer } = setup()
+      const created = await service.create(task.id, input(), 1)
+      await finished(service, created.id)
+      const stored = state.records.get(created.id)!
+      stored.rendererVersion = legacyVersion
+      const pdf = await service.verifiedFile(task.id, created.id, 'pdf')
+      const html = path.join(path.dirname(pdf.path), 'report.html')
+      const priorHtml = await readFile(html)
+      await unlink(pdf.path)
+      await expect(service.evidenceBundle(task.id, created.id)).rejects.toThrow(
+        'REPORT_FILE_MISSING'
+      )
+      service.retry(task.id, created.id, 1)
+      const recovered = await finished(service, created.id)
+      expect(recovered.status).toBe('ready')
+      expect(recovered.rendererVersion).toBe(legacyVersion)
+      expect(await readFile(html)).toEqual(priorHtml)
+      expect(renderer.render).toHaveBeenLastCalledWith(expect.objectContaining({ htmlPath: html }))
+    }
+  )
   it('blocks an altered PDF and can repair it without rewriting frozen data', async () => {
     const { service } = setup()
     const created = await service.create(task.id, input(), 1)
@@ -441,5 +476,70 @@ describe('Report persistence, idempotency and recovery', () => {
     await expect(service.verifiedFile(foreign, created.id, 'pdf')).rejects.toThrow('NOT_FOUND')
     expect(() => service.cancel(foreign, created.id, 1)).toThrow('NOT_FOUND')
     expect(service.list(task.id)).toHaveLength(1)
+  })
+  it('renders executive, analytical, and compact templates safely while isolating cache keys per template', async () => {
+    const baseReq = input()
+    const snapshot = freezeReportAnswer(task, baseReq.answer)
+    const hash = reportHash(JSON.stringify(snapshot))
+    const executiveHtml = buildReportDocument(
+      snapshot,
+      { format: 'a4', locale: 'zh-CN', title: '<高管>汇报', template: 'executive' },
+      hash
+    )
+    expect(executiveHtml).toContain('data-template="executive"')
+    expect(executiveHtml).toContain('kpi-strip')
+    expect(executiveHtml).toContain('核心指标概览')
+    expect(executiveHtml).toContain('&lt;高管&gt;汇报')
+    expect(executiveHtml).not.toContain('<高管>')
+    for (const token of reportExpectedTokens(snapshot)) {
+      expect(executiveHtml).toContain(token)
+    }
+
+    const analyticalHtml = buildReportDocument(
+      snapshot,
+      { format: 'slides', locale: 'en-US', title: 'Deep Dive', template: 'analytical' },
+      hash
+    )
+    expect(analyticalHtml).toContain('data-template="analytical"')
+    expect(analyticalHtml).toContain('report-toc')
+    expect(analyticalHtml).toContain('href="#sec-findings"')
+    expect(analyticalHtml).toContain('href="#sec-evidence"')
+
+    const compactHtml = buildReportDocument(
+      snapshot,
+      { format: 'a4', locale: 'zh-CN', title: '精简版', template: 'compact' },
+      hash
+    )
+    expect(compactHtml).toContain('data-template="compact"')
+    expect(compactHtml).toContain('精简紧凑版')
+
+    const { service, renderer } = setup()
+    const standardOne = await service.create(task.id, baseReq, 7)
+    await finished(service, standardOne.id)
+    const explicitStandard = await service.create(
+      task.id,
+      {
+        ...baseReq,
+        requestId: randomUUID(),
+        options: { ...baseReq.options, template: 'standard' }
+      },
+      7
+    )
+    expect(explicitStandard.id).toBe(standardOne.id)
+    expect(renderer.render).toHaveBeenCalledTimes(1)
+
+    const executiveRec = await service.create(
+      task.id,
+      {
+        ...baseReq,
+        requestId: randomUUID(),
+        options: { ...baseReq.options, template: 'executive' }
+      },
+      7
+    )
+    await finished(service, executiveRec.id)
+    expect(executiveRec.id).not.toBe(standardOne.id)
+    expect(executiveRec.options.template).toBe('executive')
+    expect(renderer.render).toHaveBeenCalledTimes(2)
   })
 })

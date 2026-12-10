@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " e altri {count}",
     "unnamedFile": "file senza nome",
     "audioInputUnsupportedTitle": "Il modello corrente non supporta allegati audio",
-    "audioInputUnsupportedDescription": "Il modello {model} non supporta input audio. {count} allegati audio ignorati."
+    "audioInputUnsupportedDescription": "Il modello {model} non supporta input audio. {count} allegati audio ignorati.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Riprendi coda",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Costruisci ed esplora"
+    "title": "Costruisci ed esplora",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Panoramica attività",

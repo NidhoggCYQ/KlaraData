@@ -7,6 +7,7 @@ import {
 } from './analysis/workbook'
 import { AnalysisError } from './analysis/errors'
 import type { WorkbookJob } from './analysis/workerClient'
+import { calculateMetric } from './analysis/metricEngine'
 import { joinWorkbooks } from './analysis/joinWorkbook'
 import { buildFileResultDatasets } from './analysis/fileResult'
 
@@ -28,6 +29,24 @@ async function run() {
       job.kind === 'inspect'
         ? await loadWorkbook(job.path, job.id)
         : await loadWorkbook(job.source.path, job.source.id)
+    if (job.kind === 'metric') {
+      const { source, baseline, input, revision } = job
+      const data = calculateMetric(
+        revision,
+        input.metricId,
+        { source, loaded, binding: input.current },
+        baseline && input.baseline
+          ? {
+              source: baseline,
+              loaded:
+                baseline.id === source.id ? loaded : await loadWorkbook(baseline.path, baseline.id),
+              binding: input.baseline
+            }
+          : undefined
+      )
+      parentPort?.postMessage({ ok: true, data })
+      return
+    }
     const data =
       job.kind === 'inspect'
         ? loaded.source

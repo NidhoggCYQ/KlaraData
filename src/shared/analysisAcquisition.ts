@@ -27,6 +27,9 @@ const targetFields = { id: z.string(), label: z.string(), detail: z.string() }
 export const RetrievalTargetSchema = z.discriminatedUnion('kind', [
   z.object({ ...targetFields, kind: z.literal('mysql') }).strict(),
   z
+    .object({ ...targetFields, kind: z.literal('postgres'), schema: z.string().optional() })
+    .strict(),
+  z
     .object({
       ...targetFields,
       kind: z.literal('powerbi'),

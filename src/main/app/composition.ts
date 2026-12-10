@@ -2,6 +2,11 @@ import { AnalysisReportService } from '../analysis/reports/service'
 import { AnalysisWorkspaceService } from '../analysis/workspaceService'
 import { AnalysisToolService } from '../analysis/toolService'
 import { AnalysisFileExecutionService } from '../analysis/fileExecutionService'
+import { AnalysisMaterialStore } from '../analysis/materialStore'
+import { checkAnalysisTask } from '../analysis/taskCheck'
+import { createAnalysisCheckRoutes } from '../analysis/taskCheckRoutes'
+import { createAnalysisMaterialRoutes } from '../analysis/materialRoutes'
+import { createAnalysisFileExecutionRoutes } from '../analysis/fileExecutionRoutes'
 import { AnalysisInteractionService } from '../analysis/interactionService'
 import { createAnalysisInteractionRoutes } from '../analysis/interactionRoutes'
 import { createAnalysisWorkspaceRoutes } from '../analysis/workspaceRoutes'
@@ -14,6 +19,8 @@ import { ConnectedDataGateway } from '../analysis/retrieval/gateway'
 import { AnalysisModelGateway } from '../analysis/modelGateway'
 import { AnalysisService } from '../analysis/service'
 import { createAnalysisRoutes } from '../analysis/routes'
+import { AnalysisProjectBackup } from '../sync/analysisProjectBackup'
+import { createAnalysisProjectBackupRoutes } from '../sync/analysisProjectBackupRoutes'
 import { SqlVault } from '../analysis/sqlVault'
 import { SqlService } from '../analysis/sqlService'
 import { createAnalysisDataRoutes } from '../analysis/dataRoutes'
@@ -44,6 +51,7 @@ import {
   sessionsTapeInspectorHeadChangedEvent,
   sessionsUpdatedEvent
 } from '@shared/contracts/events'
+import { existsSync } from 'node:fs'
 import path from 'path'
 import { DialogService } from '../desktop/dialog'
 import { app, ipcMain, webContents as electronWebContents } from 'electron'
@@ -87,6 +95,7 @@ import { getShellEnvironment } from '@/agent/shared/process/shellEnvHelper'
 import { RuntimeHelper } from '@/lib/runtimeHelper'
 import { mergeDetectionEnv, noteNodeDemandFromMcp, ToolchainService } from '@/toolchains'
 import { ToolchainResolutionError } from '@/toolchains/errors'
+import { bundledKindRoot, nodeLayout } from '@/toolchains/layout'
 import { createToolchainRoutes } from '@/toolchains/routes'
 import { AttachmentCapabilityRouter } from '@/ocr/attachmentCapabilityRouter'
 import { OcrRuntimeService } from '@/ocr/ocrRuntimeService'
@@ -1024,6 +1033,7 @@ export async function createMainProcessControl(dependencies: {
   let providerRuntime!: ProviderRuntime
   let naturalAnalyzer: NaturalAnalyzer | undefined
   let analysisToolService: AnalysisToolService | undefined
+  let analysisFileExecutionService: AnalysisFileExecutionService | undefined
   let analysisInteractionService: AnalysisInteractionService | undefined
   let analysisBranchService: AnalysisBranchService | undefined
   let analysisReportService: AnalysisReportService | undefined
@@ -1235,7 +1245,10 @@ export async function createMainProcessControl(dependencies: {
       restartApplication().catch((error) => logger.error('Application restart failed:', error))
     },
     publishDeepchatEvent,
-    setMainLoggingEnabled
+    setMainLoggingEnabled,
+    {
+      isPrivacyModeEnabled: () => dependencies.privacySettings.isEnabled()
+    }
   )
   const rendererPerformanceLogService = new RendererPerformanceLogService(
     dependencies.settingsStore
@@ -1990,11 +2003,26 @@ export async function createMainProcessControl(dependencies: {
         if (!session || resolveAcpAgentAlias(session.agentId) !== descriptor.id) {
           throw new AgentUnavailableError(descriptor.id, 'invalid-config', 'acp')
         }
+        if (!(await agentSettings.getAcpEnabled())) {
+          throw new AgentUnavailableError(
+            descriptor.id,
+            'invalid-config',
+            'acp',
+            undefined,
+            'ACP is disabled. Enable ACP in Settings > ACP Agents before using external agents.'
+          )
+        }
         const agent = (await agentSettings.getAcpAgents()).find(
           (candidate) => candidate.id === descriptor.id && candidate.source === descriptor.source
         )
         if (!agent || !agent.command.trim()) {
-          throw new AgentUnavailableError(descriptor.id, 'invalid-config', 'acp')
+          throw new AgentUnavailableError(
+            descriptor.id,
+            'invalid-config',
+            'acp',
+            undefined,
+            `ACP agent "${descriptor.id}" is disabled or not installed.`
+          )
         }
         return {
           sessionId: toAppSessionId(session.id),
@@ -2709,6 +2737,9 @@ export async function createMainProcessControl(dependencies: {
     await runDestroyStep('hookService.stop', () => hookService.stop())
     await runDestroyStep('sessionRuntimes.suspend', () => suspendSessionRuntimes())
     await runDestroyStep('analysisToolService.dispose', () => analysisToolService?.dispose())
+    await runDestroyStep('analysisFileExecutionService.stopBackgroundTracking', () =>
+      analysisFileExecutionService?.stopBackgroundTracking()
+    )
     await runDestroyStep('analysisInteractionService.dispose', () =>
       analysisInteractionService?.dispose()
     )
@@ -2889,6 +2920,17 @@ export async function createMainProcessControl(dependencies: {
       windowPresenter,
       shortcutPresenter,
       browserPresenter: yoBrowserPresenter,
+      isSessionBrowserDisabled: (sessionId) => {
+        try {
+          const disabled = appSessionService.getDisabledAgentTools(sessionId)
+          return (
+            disabled.includes('yobrowser') ||
+            (disabled.includes('load_url') && disabled.includes('cdp_send'))
+          )
+        } catch {
+          return false
+        }
+      },
       computerUsePreviewPresenter,
       desktopSessionBinding,
       tabPresenter,
@@ -2932,6 +2974,11 @@ export async function createMainProcessControl(dependencies: {
       path.join(app.getPath('userData'), 'analysis-datasets')
     )
     const analysisRoutes = createAnalysisRoutes(analysisService)
+    const analysisMaterials = new AnalysisMaterialStore(app.getPath('userData'))
+    const analysisMaterialRoutes = createAnalysisMaterialRoutes(analysisService, analysisMaterials)
+    const analysisBackupRoutes = createAnalysisProjectBackupRoutes(
+      new AnalysisProjectBackup(mainDatabase, app.getPath('userData'))
+    )
     analysisSqlService = new SqlService(
       analysisService,
       new SqlVault(path.join(app.getPath('userData'), 'analysis-connections.json'))
@@ -2952,6 +2999,24 @@ export async function createMainProcessControl(dependencies: {
       createNativeReportRenderer()
     )
     const analysisReportRoutes = createAnalysisReportRoutes(analysisReportService)
+    const reportsForCheck = analysisReportService
+    cronJobs.analysisChecks.connect(
+      (taskId, signal) =>
+        checkAnalysisTask(analysisService, analysisMaterials, reportsForCheck, taskId, signal),
+      (runId) => {
+        const chinese = app.getLocale().startsWith('zh')
+        void notificationService
+          .showNotification({
+            id: 'analysis-check:' + runId,
+            title: chinese ? 'SemaPath 任务核查' : 'SemaPath task check',
+            body: chinese
+              ? '有项目需要处理。请查看任务文件中的核查记录。'
+              : 'Some items need attention. Open the task check history for details.'
+          })
+          .catch(() => {})
+      }
+    )
+    const analysisCheckRoutes = createAnalysisCheckRoutes(analysisService, cronJobs.analysisChecks)
     const analysisWorkspace = new AnalysisWorkspaceService(mainDatabase, analysisService, {
       get: (id) => appSessionService.get(id),
       list: () => appSessionService.list(),
@@ -2989,14 +3054,27 @@ export async function createMainProcessControl(dependencies: {
       analysisInteractionService,
       analysisWorkspace
     )
+    const bundledAnalysisNode =
+      app.isPackaged && process.platform === 'win32'
+        ? nodeLayout(bundledKindRoot(app.getAppPath(), 'node'), 'win32')
+        : undefined
+    analysisFileExecutionService = new AnalysisFileExecutionService({
+      connection: mainDatabase,
+      analysis: analysisService,
+      workspace: analysisWorkspace,
+      root: path.join(app.getPath('userData'), 'analysis-executions'),
+      nodeBinDir:
+        bundledAnalysisNode && existsSync(bundledAnalysisNode.node)
+          ? bundledAnalysisNode.binDir
+          : undefined,
+      background: backgroundExecSessionManager,
+      changed: analysisChanged
+    })
+    const analysisFileExecutionRoutes = createAnalysisFileExecutionRoutes(
+      analysisFileExecutionService
+    )
     analysisToolService = new AnalysisToolService({
-      fileExecution: new AnalysisFileExecutionService({
-        connection: mainDatabase,
-        analysis: analysisService,
-        workspace: analysisWorkspace,
-        root: path.join(app.getPath('userData'), 'analysis-executions'),
-        changed: analysisChanged
-      }),
+      fileExecution: analysisFileExecutionService,
       readContext: (taskId, contextId, signal) =>
         analysisInteractionService!.read(taskId, contextId, signal),
       connection: mainDatabase,
@@ -3063,7 +3141,10 @@ export async function createMainProcessControl(dependencies: {
       translation: sessionTranslation,
       usageStats: usageStatsService,
       rtkRuntime: rtkRuntimeService,
-      tapeInspectorHeadWatcher
+      tapeInspectorHeadWatcher,
+      onBrowserToolsDisabled: async (sessionId) => {
+        await yoBrowserPresenter.destroySessionBrowser(sessionId)
+      }
     })
     const agentRoutes = createAgentRoutes({
       agentSettings,
@@ -3251,9 +3332,13 @@ export async function createMainProcessControl(dependencies: {
         knowledgeRoutes,
         workspaceRoutes,
         analysisRoutes,
+        analysisBackupRoutes,
         analysisDataRoutes,
         analysisPowerBiRoutes,
         analysisReportRoutes,
+        analysisFileExecutionRoutes,
+        analysisMaterialRoutes,
+        analysisCheckRoutes,
         analysisWorkspaceRoutes,
         analysisInteractionRoutes,
         orchestrationRoutes,
@@ -3729,10 +3814,15 @@ export async function createMainProcessControl(dependencies: {
     sqlitePresenter: sessionDataMigrationSQLite,
     agentSettings
   })
-  // Migration must finish before any renderer or background runtime can read a manual Agent scope.
-  // A failed migration is startup-fatal; continuing would persist an empty active-Skill selection.
-  await initializeSkills()
-  await agentSettings.retryPendingDeletedAgentSkillCleanup()
+  // Launch skills & plugin discovery in parallel with main window creation.
+  // Any caller that reads skills awaits ensureSkillServicesInitialized() (single-flight), so this
+  // avoids blocking initial window presentation by ~1.3s without risking stale reads.
+  const backgroundSkillBootstrap = initializeSkills()
+    .then(() => agentSettings.retryPendingDeletedAgentSkillCleanup())
+    .catch((error) => {
+      reportMainStartupComponentFailure(dependencies.startupRunId, 'skill_sync', 'unknown')
+      logger.error('[Startup] Background skill initialization failed', error)
+    })
 
   if (windowPresenter.getAllWindows().length === 0) {
     const windowId = await windowPresenter.createAppWindow({ initialRoute: 'chat' })
@@ -3746,21 +3836,27 @@ export async function createMainProcessControl(dependencies: {
   cronJobs.start()
   memoryService.startBackgroundMaintenance()
   appLifecycleState = 'running'
-  try {
-    await artifactSpool.initialize()
-    await cliServer.start()
-  } catch (error) {
-    reportMainStartupComponentFailure(dependencies.startupRunId, 'cli_control', 'unknown')
-    logger.error('[CLI] Failed to start local control server', error)
-  }
-  if (cliServer.getStatus().running) {
+
+  // Start local CLI control plane in the background so startup never blocks main window handoff.
+  void (async () => {
     try {
-      await cliLauncherService.ensureInstalled()
+      await artifactSpool.initialize()
+      await cliServer.start()
     } catch (error) {
-      reportMainStartupComponentFailure(dependencies.startupRunId, 'cli_launcher', 'unknown')
-      logger.warn('[CLI] Failed to install or refresh the command launcher', error)
+      reportMainStartupComponentFailure(dependencies.startupRunId, 'cli_control', 'unknown')
+      logger.error('[CLI] Failed to start local control server', error)
     }
-  }
+    if (cliServer.getStatus().running) {
+      try {
+        await cliLauncherService.ensureInstalled()
+      } catch (error) {
+        reportMainStartupComponentFailure(dependencies.startupRunId, 'cli_launcher', 'unknown')
+        logger.warn('[CLI] Failed to install or refresh the command launcher', error)
+      }
+    }
+    await backgroundSkillBootstrap
+  })()
+
   init(dependencies.startupRunId)
   scheduleBackgroundWork(dependencies.startupRunId)
   return control

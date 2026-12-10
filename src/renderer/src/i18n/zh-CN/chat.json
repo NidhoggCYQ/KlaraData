@@ -1,6 +1,6 @@
 {
   "input": {
-    "placeholder": "向 DeepChat 发送消息，{'@'} 可引用文件，/ 可使用命令",
+    "placeholder": "描述问题或交给我一个任务；{'@'} 可补充参考文件",
     "fileArea": "文件区域",
     "inputArea": "输入区域",
     "functionSwitch": "功能开关",
@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " 等 {count} 个",
     "unnamedFile": "未命名文件",
     "audioInputUnsupportedTitle": "当前模型不支持音频附件",
-    "audioInputUnsupportedDescription": "模型 {model} 不支持音频输入，已忽略 {count} 个音频附件。"
+    "audioInputUnsupportedDescription": "模型 {model} 不支持音频输入，已忽略 {count} 个音频附件。",
+    "fileUploadReason": {
+      "empty": "文件内容为空",
+      "tooLarge": "文件大小超出 30MB 限制",
+      "unsupported": "不支持的附件文件类型",
+      "corrupted": "文件内容损坏或格式无效",
+      "unreadable": "文件不存在或无法读取"
+    }
   },
   "messageReceipt": {
     "unread": "未读",
@@ -430,7 +437,9 @@
     }
   },
   "newThread": {
-    "title": "构建与探索"
+    "title": "把问题交给我，一起把事情完成。",
+    "subtitle": "讨论想法、处理资料，或从数据里找到答案。",
+    "footerHint": "直接开始对话，也可以添加文件或连接数据。"
   },
   "floatingWidget": {
     "title": "任务总览",

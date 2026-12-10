@@ -96,7 +96,14 @@
     "fileUploadFailedMore": " og {count} flere",
     "unnamedFile": "unavngiven fil",
     "audioInputUnsupportedTitle": "Den aktuelle model understøtter ikke lydvedhæftninger",
-    "audioInputUnsupportedDescription": "Modellen {model} understøtter ikke lydinput. {count} lydvedhæftning(er) blev ignoreret."
+    "audioInputUnsupportedDescription": "Modellen {model} understøtter ikke lydinput. {count} lydvedhæftning(er) blev ignoreret.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Fortsæt kø",
@@ -342,7 +349,9 @@
     "stale": "Forældet efter ændring af model, vindue eller komprimering"
   },
   "newThread": {
-    "title": "Byg og udforsk"
+    "title": "Byg og udforsk",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "permissionMode": {
     "default": "Standardtilladelser",

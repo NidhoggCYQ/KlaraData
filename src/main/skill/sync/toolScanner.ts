@@ -586,7 +586,7 @@ export class ToolScanner {
   private extractDescription(content: string, tool: ExternalToolConfig): string | undefined {
     // Try YAML frontmatter first
     if (tool.capabilities.hasFrontmatter) {
-      const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---/)
+      const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
       if (frontmatterMatch) {
         const descriptionMatch = frontmatterMatch[1].match(/description:\s*["']?([^\n"']+)["']?/)
         if (descriptionMatch) {

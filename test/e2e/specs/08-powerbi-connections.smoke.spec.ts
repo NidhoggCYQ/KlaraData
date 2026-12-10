@@ -38,7 +38,9 @@ async function installMicrosoftProtocol(app: ElectronAppInstance) {
       codeReceived: false,
       pkceVerified: false,
       queryStarted: false,
-      cancelled: false
+      cancelled: false,
+      datasetId: dataset,
+      datasetName: '合成云端订单模型'
     }
     Object.assign(globalThis, { __powerbiProtocol: status })
     PublicClientApplication.prototype.getTokenCache = function () {
@@ -129,7 +131,9 @@ async function installMicrosoftProtocol(app: ElectronAppInstance) {
         )
       }
       if (url.endsWith('/datasets'))
-        return new Response(JSON.stringify({ value: [{ id: dataset, name: '合成云端订单模型' }] }))
+        return new Response(
+          JSON.stringify({ value: [{ id: status.datasetId, name: status.datasetName }] })
+        )
       if (url.includes('/groups?'))
         return new Response(
           JSON.stringify({
@@ -539,6 +543,49 @@ test('Power BI protocol -> exact snapshot -> Excel join -> natural evidence -> f
     expect(restored.binding.ok && restored.binding.data?.target.kind).toBe('cloud')
     expect((await getTask()).turns[0].answer.status).toBe('published')
     expect((await reports()).filter((r) => r.status === 'ready')).toHaveLength(2)
+
+    const replacementModelId = '55555555-5555-4555-8555-555555555555'
+    await app.electronApp.evaluate((_electron, id) => {
+      const status = (
+        globalThis as unknown as { __powerbiProtocol: { datasetId: string; datasetName: string } }
+      ).__powerbiProtocol
+      status.datasetId = id
+      status.datasetName = '合成重新选择的模型'
+    }, replacementModelId)
+    const beforeRebind = await getTask()
+    await app.page.getByTestId('analysis-tab-analysis').click()
+    await app.page.getByTestId('natural-data-mode').selectOption('connections')
+    await expect(app.page.getByTestId('natural-target')).toBeChecked()
+    await app.page.getByTestId('natural-question').fill('从当前绑定的 Power BI 模型重新取数')
+    await app.page.getByTestId('natural-ask').click()
+    await expect(app.page.getByTestId('natural-error')).toContainText('请重新发现并连接')
+    await app.page.getByTestId('natural-repair-pbi').click()
+    await expect(app.page.getByTestId('pbi-bound')).toContainText('合成云端订单模型')
+    await app.page.getByTestId('pbi-query').click()
+    await expect(app.page.getByTestId('pbi-panel').getByRole('alert')).toContainText(
+      '请重新发现并连接'
+    )
+    await expect(app.page.getByTestId('pbi-bound')).toHaveCount(0)
+    await app.page.getByTestId('pbi-workspaces').click()
+    await expect(app.page.getByTestId('pbi-workspace')).toContainText('合成验收工作区')
+    await app.page.getByTestId('pbi-workspace').selectOption('44444444-4444-4444-8444-444444444444')
+    await app.page.getByTestId('pbi-load-models').click()
+    await app.page.getByTestId('pbi-cloud-model').selectOption(replacementModelId)
+    await app.page.getByTestId('pbi-bind').click()
+    await expect(app.page.getByTestId('pbi-bound')).toContainText('合成重新选择的模型')
+    await expect(app.page.getByTestId('natural-data-selection')).toContainText('合成重新选择的模型')
+    await expect(app.page.getByTestId('natural-target')).not.toBeChecked()
+    expect(await getTask()).toMatchObject({
+      sources: beforeRebind.sources,
+      runs: beforeRebind.runs,
+      turns: beforeRebind.turns
+    })
+    expect((await reports()).filter((r) => r.status === 'ready')).toHaveLength(2)
+    await app.page.getByTestId('pbi-query').click()
+    await expect(app.page.getByTestId('analysis-preview-table')).toContainText(
+      '9007199254740993001'
+    )
+    expect((await getTask()).sources.at(-1)?.origin?.powerBi?.modelId).toBe(replacementModelId)
     expect(app.pageErrors).toEqual([])
   } finally {
     await app.close()
@@ -635,8 +682,16 @@ test('Local native contract -> model choice, schema, preview, lifecycle and exac
     }
     await app.page.getByTestId('pbi-dax').fill('EVALUATE DELETED')
     await app.page.getByTestId('pbi-query').click()
-    await expect(app.page.getByTestId('pbi-query-feedback')).toContainText('重新发现并连接')
+    await expect(app.page.getByTestId('pbi-panel').getByRole('alert')).toContainText(
+      '重新发现并连接'
+    )
     await assertPowerBiAlertContrast(app)
+    await expect(app.page.getByTestId('pbi-schema-result')).toHaveCount(0)
+    await expect(app.page.getByTestId('pbi-bind')).toBeDisabled()
+    await app.page.getByTestId('pbi-discover').click()
+    await app.page.getByTestId('pbi-local-model').selectOption('synthetic-second-model')
+    await app.page.getByTestId('pbi-bind').click()
+    await expect(app.page.getByTestId('pbi-bound')).toContainText('第二个合成模型')
     await app.page.getByTestId('pbi-dax').fill('EVALUATE SLOW')
     await app.page.getByTestId('pbi-query').click()
     await app.page.getByTestId('pbi-cancel').click()
@@ -659,6 +714,7 @@ test('Local native contract -> model choice, schema, preview, lifecycle and exac
       powerBi: {
         kind: 'local',
         transport: 'adomd',
+        modelId: 'synthetic-second',
         precision: 'native_strings',
         schema: { coverage: { measures: 'available' } }
       }

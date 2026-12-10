@@ -21,8 +21,8 @@
   :root {
     --dc-font-scale: 1;
     --dc-font-family:
-      'Geist', Noto Sans, ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-      'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+      'Geist', 'Segoe UI', 'Noto Sans SC', Noto Sans, ui-sans-serif, system-ui, sans-serif,
+      'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --dc-code-font-family:
       'JetBrains Mono', 'Fira Code', 'Menlo', 'Monaco', 'Consolas', 'Courier New', monospace;
     --base-50: hsl(0 0% 100%);
@@ -68,44 +68,37 @@
 
     --container: var(--white);
     --background: var(--white);
-    --foreground: hsl(0 0 15% / 1);
-    --foreground: hsl(0 0 15% / 1);
+    --workbench-sidebar-bg: hsl(0 0% 97.5%);
+    --foreground: hsl(0 0% 9%);
     --card: hsl(0 0% 100%);
-    --card-foreground: hsl(0 0 15% / 1);
-    --card-foreground: hsl(0 0 15% / 1);
+    --card-foreground: hsl(0 0% 9%);
     --popover: hsl(0 0% 100%);
-    --popover-foreground: hsl(0 0 15% / 1);
-    --popover-foreground: hsl(0 0 15% / 1);
-    --primary: hsl(210 100% 43%);
-    --primary-foreground: hsl(0 0% 100%);
-    --secondary: hsl(0 0 0% / 0.05);
-    --secondary-foreground: hsl(0 0 15% / 0.5);
-    --secondary: hsl(0 0 0% / 0.05);
-    --secondary-foreground: hsl(0 0 15% / 0.5);
-    --muted: hsl(0 0 0% / 0.03);
-    --muted-foreground: hsl(0 0 15% / 0.5);
-    --muted-foreground: hsl(0 0 15% / 0.5);
-    --accent: hsl(0 0 15% / 0.05);
-    --accent-foreground: hsl(0 0 15% / 0.8);
-    --accent-foreground: hsl(0 0 15% / 0.8);
+    --popover-foreground: hsl(0 0% 9%);
+    --primary: hsl(0 0% 9%);
+    --primary-foreground: hsl(0 0% 98%);
+    --secondary: hsl(0 0% 0% / 0.05);
+    --secondary-foreground: hsl(0 0% 15% / 0.72);
+    --muted: hsl(0 0% 0% / 0.035);
+    --muted-foreground: hsl(0 0% 15% / 0.56);
+    --accent: hsl(0 0% 15% / 0.06);
+    --accent-foreground: hsl(0 0% 9%);
     --destructive: hsl(0 84.2% 60.2%);
     --destructive-foreground: hsl(0 0% 98%);
-    /* --border: var(--base-200); */
-    --input: hsl(0 0 10% / 0.1);
-    --ring: var(--primary-600);
+    --input: hsl(0 0% 10% / 0.14);
+    --ring: hsl(0 0% 25%);
     --chart-1: var(--primary-600);
     --chart-2: var(--primary-200);
     --chart-3: var(--primary-400);
     --chart-4: var(--primary-300);
     --chart-5: var(--primary-100);
-    --sidebar: hsl(0 0% 100%);
+    --sidebar: hsl(0 0% 98%);
     --sidebar-foreground: var(--base-800);
-    --sidebar-primary: var(--primary-600);
-    --sidebar-primary-foreground: hsl(0 0% 100%);
-    --sidebar-accent: var(--base-50);
-    --sidebar-accent-foreground: var(--base-800);
-    --sidebar-border: var(--base-200);
-    --sidebar-ring: var(--primary-600);
+    --sidebar-primary: hsl(0 0% 9%);
+    --sidebar-primary-foreground: hsl(0 0% 98%);
+    --sidebar-accent: hsl(0 0% 0% / 0.05);
+    --sidebar-accent-foreground: hsl(0 0% 9%);
+    --sidebar-border: hsl(0 0% 0% / 0.08);
+    --sidebar-ring: hsl(0 0% 25%);
 
     --radius: 0.75rem;
     --radius-xl: calc(var(--radius) + 4px);
@@ -170,10 +163,10 @@
     --bg-window-background: hsl(0 0 95% / 0.8);
     --bg-background-70: hsl(0 0 100% / 0.7);
     --bg-card: hsl(0 0 100%);
-    --bg-primary: hsl(210 100% 43%);
-    --bg-primary-70: hsl(210 100% 43% / 0.7);
-    --bg-primary-700: hsl(210 100% 37%);
-    --border: hsl(0 0 0% / 0.05);
+    --bg-primary: hsl(0 0% 9%);
+    --bg-primary-70: hsl(0 0% 9% / 0.7);
+    --bg-primary-700: hsl(0 0% 18%);
+    --border: hsl(0 0 0% / 0.08);
     --border-window-outside: hsl(0 0 21% / 0.25);
     --shadow-card: hsl(0 0 0% / 0.1);
     --syntax-bold: hsl(227 76% 41%);
@@ -186,8 +179,8 @@
     --text-foreground: hsl(0 0% 14%);
     --text-green: hsl(142 71% 45%);
     --text-muted-foreground: hsl(0 0 15% / 0.2);
-    --text-primary: hsl(210 100% 43%);
-    --text-primary-foreground: hsl(0 0 100%);
+    --text-primary: hsl(0 0% 9%);
+    --text-primary-foreground: hsl(0 0% 98%);
     --text-red: hsl(0 73% 58%);
     --text-secondary-foreground: hsl(0 0 15% / 0.5);
     --text-skeleton-primary: hsl(0 0 15% / 0.05);
@@ -220,29 +213,34 @@
 
   .dark,
   [data-theme='dark'] {
-    --container: var(--black);
-    --background: hsl(0 0 5% / 1);
-    --foreground: var(--base-200);
-    /* Shadcn surfaces inherit the DeepChat #121212 dark baseline. */
-    --card: hsl(0 0% 7.1%);
-    --card-foreground: var(--base-200);
-    --popover: hsl(0 0% 7.1%);
-    --popover-foreground: hsl(0 0 100%);
-    --secondary: hsl(0 0 100% / 0.05);
-    --secondary-foreground: var(--base-50);
-    --muted: hsl(0 0 100% / 0.03);
-    --muted-foreground: hsl(0 0 100% / 0.5);
-    /* Matches Dashboard interactive-card hover: foreground at 10% opacity. */
-    --accent: hsl(0 0 100% / 0.1);
-    --accent-foreground: hsl(0 0 100% / 0.8);
-    --destructive: hsl(0 62.8% 30.6%);
-    --border: var(--base-800);
-    --input: var(--base-700);
-    --sidebar: var(--base-900);
-    --sidebar-foreground: var(--base-200);
-    --sidebar-accent: var(--base-800);
-    --sidebar-accent-foreground: var(--base-200);
-    --sidebar-border: var(--base-800);
+    --container: #090909;
+    --background: #0a0a0a;
+    --workbench-sidebar-bg: #090909;
+    --foreground: hsl(0 0% 96%);
+    --card: hsl(0 0% 6.5%);
+    --card-foreground: hsl(0 0% 96%);
+    --popover: hsl(0 0% 8%);
+    --popover-foreground: hsl(0 0% 98%);
+    --primary: hsl(0 0% 98%);
+    --primary-foreground: hsl(0 0% 9%);
+    --secondary: hsl(0 0% 100% / 0.06);
+    --secondary-foreground: hsl(0 0% 94%);
+    --muted: hsl(0 0% 100% / 0.04);
+    --muted-foreground: hsl(0 0% 100% / 0.54);
+    --accent: hsl(0 0% 100% / 0.08);
+    --accent-foreground: hsl(0 0% 96%);
+    --destructive: hsl(0 62.8% 36%);
+    --border: hsl(0 0% 100% / 0.09);
+    --input: hsl(0 0% 100% / 0.14);
+    --ring: hsl(0 0% 100% / 0.25);
+    --sidebar: #090909;
+    --sidebar-foreground: hsl(0 0% 92%);
+    --sidebar-primary: hsl(0 0% 98%);
+    --sidebar-primary-foreground: hsl(0 0% 9%);
+    --sidebar-accent: hsl(0 0% 100% / 0.08);
+    --sidebar-accent-foreground: hsl(0 0% 98%);
+    --sidebar-border: hsl(0 0% 100% / 0.08);
+    --sidebar-ring: hsl(0 0% 100% / 0.25);
 
     --usage-low: 142 40% 60%;
     --usage-mid: 48 80% 60%;
@@ -262,15 +260,15 @@
 
     /* dark */
     /* color */
-    --bg-accent: hsl(0 0 100% / 0.05);
-    --bg-window-background: hsl(0 0 5% / 0.5);
-    --bg-background-70: hsl(0 0 15% / 0.7);
+    --bg-accent: hsl(0 0 100% / 0.07);
+    --bg-window-background: #090909;
+    --bg-background-70: hsl(0 0 8% / 0.8);
 
-    --bg-muted: hsl(0 0 100% / 0.03);
-    --bg-primary: hsl(210 100% 43%);
-    --bg-primary-70: hsl(210 100% 43% / 0.7);
-    --bg-primary-700: hsl(210 100% 37%);
-    --border: hsl(0 0 100% / 0.05);
+    --bg-muted: hsl(0 0 100% / 0.04);
+    --bg-primary: hsl(0 0% 98%);
+    --bg-primary-70: hsl(0 0% 98% / 0.8);
+    --bg-primary-700: hsl(0 0% 90%);
+    --border: hsl(0 0 100% / 0.09);
     --border-window-outside: hsl(0 0 0% / 0.4);
     --shadow-card: hsl(0 0 0% / 0.4);
     --syntax-bold: var(--color-blue-500);
@@ -282,8 +280,8 @@
     --text-foreground: hsl(0 0 100%);
     --text-green: hsl(142 71% 45%);
     --text-muted-foreground: hsl(0 0 100% / 0.2);
-    --text-primary: hsl(210 100% 43%);
-    --text-primary-foreground: hsl(0 0 100%);
+    --text-primary: hsl(0 0% 98%);
+    --text-primary-foreground: hsl(0 0% 9%);
     --text-red: hsl(0 73% 58%);
     --text-secondary-foreground: hsl(0 0 100% / 0.5);
     --text-skeleton-primary: hsl(0 0 100% / 0.05);
@@ -292,30 +290,32 @@
 
   @media (prefers-color-scheme: dark) {
     :root:not(.dark):not([data-theme='light']):not([data-theme='dark']) {
-      --container: var(--black);
-      --background: hsl(0 0 5% / 1);
-      --foreground: hsl(0 0 100%);
-      /* Shadcn surfaces inherit the DeepChat #121212 dark baseline. */
-      --card: hsl(0 0% 7.1%);
-      --card-foreground: hsl(0 0 100%);
-      --popover: hsl(0 0% 7.1%);
-      --popover-foreground: hsl(0 0 100%);
-      --secondary: hsl(0 0 100% / 0.05);
-      --secondary-foreground: hsl(0 0 100%);
-      --muted: hsl(0 0 100% / 0.03);
-      --muted-foreground: hsl(0 0 100% / 0.5);
-      /* Matches Dashboard interactive-card hover: foreground at 10% opacity. */
-      --accent: hsl(0 0 100% / 0.1);
-      --accent-foreground: hsl(0 0 100% / 0.8);
-      --destructive: hsl(0 62.8% 30.6%);
+      --container: #090909;
+      --background: #0a0a0a;
+      --workbench-sidebar-bg: #090909;
+      --foreground: hsl(0 0% 96%);
+      --card: hsl(0 0% 6.5%);
+      --card-foreground: hsl(0 0% 96%);
+      --popover: hsl(0 0% 8%);
+      --popover-foreground: hsl(0 0% 98%);
+      --primary: hsl(0 0% 98%);
+      --primary-foreground: hsl(0 0% 9%);
+      --secondary: hsl(0 0% 100% / 0.06);
+      --secondary-foreground: hsl(0 0% 94%);
+      --muted: hsl(0 0% 100% / 0.04);
+      --muted-foreground: hsl(0 0% 100% / 0.54);
+      --accent: hsl(0 0% 100% / 0.08);
+      --accent-foreground: hsl(0 0% 96%);
+      --destructive: hsl(0 62.8% 36%);
 
-      --border: hsl(0 0 100% / 0.05);
-      --input: var(--base-700);
-      --sidebar: var(--base-900);
-      --sidebar-foreground: var(--base-200);
-      --sidebar-accent: var(--base-800);
-      --sidebar-accent-foreground: var(--base-200);
-      --sidebar-border: var(--base-800);
+      --border: hsl(0 0% 100% / 0.09);
+      --input: hsl(0 0% 100% / 0.14);
+      --ring: hsl(0 0% 100% / 0.25);
+      --sidebar: #090909;
+      --sidebar-foreground: hsl(0 0% 92%);
+      --sidebar-accent: hsl(0 0% 100% / 0.08);
+      --sidebar-accent-foreground: hsl(0 0% 98%);
+      --sidebar-border: hsl(0 0% 100% / 0.08);
 
       --usage-low: 142 40% 60%;
       --usage-mid: 48 80% 60%;
@@ -350,10 +350,10 @@
       --bg-background-70: hsl(0 0 15% / 0.7);
       --bg-card: hsl(217 6% 15%);
       --bg-muted: hsl(0 0 100% / 0.03);
-      --bg-primary: hsl(210 100% 43%);
-      --bg-primary-70: hsl(210 100% 43% / 0.7);
-      --bg-primary-700: hsl(210 100% 37%);
-      --bg-window-background: hsl(0 0 5% / 0.5);
+      --bg-primary: hsl(0 0% 98%);
+      --bg-primary-70: hsl(0 0% 98% / 0.8);
+      --bg-primary-700: hsl(0 0% 90%);
+      --bg-window-background: #090909;
       --border-window-outside: hsl(0 0 0% / 0.4);
       --shadow-card: hsl(0 0 0% / 0.4);
       --syntax-bold: var(--color-blue-500);
@@ -366,8 +366,8 @@
       --text-foreground: hsl(0 0 100%);
       --text-green: hsl(142 71% 45%);
       --text-muted-foreground: hsl(0 0 100% / 0.2);
-      --text-primary: hsl(210 100% 43%);
-      --text-primary-foreground: hsl(0 0 100%);
+      --text-primary: hsl(0 0% 98%);
+      --text-primary-foreground: hsl(0 0% 9%);
       --text-red: hsl(0 73% 58%);
       --text-secondary-foreground: hsl(0 0 100% / 0.5);
       --text-skeleton-primary: hsl(0 0 100% / 0.05);

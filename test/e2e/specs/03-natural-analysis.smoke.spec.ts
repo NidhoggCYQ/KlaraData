@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { writeFile, readFile } from 'node:fs/promises'
+import { writeFile, readFile, rename } from 'node:fs/promises'
 import * as XLSX from 'xlsx'
 import pdfParse from 'pdf-parse-new'
 import type { ModelType } from '../../../src/shared/model'
@@ -231,6 +231,12 @@ test('Natural Excel questions -> actual provider HTTP -> local evidence -> follo
         return result.data
       })
     const original: AnalysisTask = await getTask()
+    const getOperations = () =>
+      app.page.evaluate(async (taskId) => {
+        const result = await window.deepchat.invoke('analysis.workspace.operations', { taskId })
+        if (!result.ok) throw new Error(result.error)
+        return result.data
+      }, original.id)
     expect(original.turns[0].answer.status).toBe('published')
     const callsBeforeExport = prompts.length
     await app.page.getByTestId('natural-export-report').click()
@@ -267,6 +273,10 @@ test('Natural Excel questions -> actual provider HTTP -> local evidence -> follo
     app = await launchApp()
     await waitForAppReady(app.page)
     await app.page.getByTestId('sidebar-analysis-button').click()
+    await expect(app.page.getByTestId('analysis-tab-analysis')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
     await expect(app.page.getByTestId('natural-published')).toBeVisible()
     await expect(app.page.getByTestId('natural-value-0-0')).toHaveText(/0\.3/)
     await app.page.getByTestId('natural-question').fill('只看华东呢？')
@@ -322,9 +332,17 @@ test('Natural Excel questions -> actual provider HTTP -> local evidence -> follo
     await app.page.getByTestId('natural-question').fill('等待取消')
     await app.page.getByTestId('natural-ask').click()
     await expect.poll(() => slowStarted).toBe(true)
+    const cancelledJob = (await getOperations()).find((entry) => entry.state === 'running')!
     await app.page.getByTestId('natural-stop').click()
     await expect(app.page.getByTestId('natural-error')).toContainText('分析已停止')
     await expect.poll(() => slowAborted).toBe(true)
+    await expect
+      .poll(async () => (await getOperations()).find((entry) => entry.id === cancelledJob.id))
+      .toMatchObject({
+        tool: 'natural_analysis',
+        state: 'cancelled',
+        error: 'ANALYSIS_CANCELLED'
+      })
     const afterCancel = await getTask()
     expect(afterCancel.turns.length).toBe(beforeFailure.turns.length)
     expect(afterCancel.runs.length).toBe(beforeFailure.runs.length)
@@ -352,6 +370,63 @@ test('Natural Excel questions -> actual provider HTTP -> local evidence -> follo
       path: testInfo.outputPath('natural-answer-dark-1280.png'),
       fullPage: true
     })
+    expect(app.pageErrors).toEqual([])
+
+    const publishedAndDraft = await getTask()
+    const draft = publishedAndDraft.turns.at(-1)!
+    expect(draft.answer.status).toBe('draft')
+    const movedFile = testInfo.outputPath('reselected-sales.xlsx')
+    await rename(filePath, movedFile)
+    await app.page.getByTestId('natural-publish').click()
+    await expect(app.page.getByTestId('natural-error')).toContainText('重新选择文件')
+    await app.page.getByTestId('natural-repair-file').click()
+    await app.electronApp.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+    }, movedFile)
+    await app.page.getByTestId('analysis-reselect-file').click()
+    await expect(app.page.getByTestId('analysis-source')).toContainText('reselected-sales.xlsx')
+    const rebound = await getTask()
+    expect(rebound.sources[0].id).not.toBe(publishedAndDraft.sources[0].id)
+    expect(rebound.runs).toEqual(publishedAndDraft.runs)
+    expect(rebound.turns).toEqual(publishedAndDraft.turns)
+
+    await app.page.getByTestId('analysis-tab-analysis').click()
+    slowStarted = false
+    await app.page.getByTestId('natural-question').fill('等待取消（模拟退出）')
+    await app.page.getByTestId('natural-ask').click()
+    await expect.poll(() => slowStarted).toBe(true)
+    const interruptedJob = (await getOperations()).find((entry) => entry.state === 'running')!
+    expect(await app.close()).toBe('graceful')
+    app = await launchApp()
+    await waitForAppReady(app.page)
+    await app.page.getByTestId('sidebar-analysis-button').click()
+    await expect(app.page.getByTestId('analysis-tab-analysis')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await expect(app.page.getByTestId('workspace-tool-history').locator('summary')).toContainText(
+      '中断'
+    )
+    await expect(app.page.getByTestId('natural-history')).toHaveValue(draft.id)
+    expect((await getTask()).turns).toEqual(publishedAndDraft.turns)
+    expect((await getOperations()).find((entry) => entry.id === interruptedJob.id)).toMatchObject({
+      state: 'interrupted',
+      error: 'ANALYSIS_TOOL_INTERRUPTED'
+    })
+
+    await app.page.getByTestId('natural-history').selectOption(original.turns[0].id)
+    await expect(app.page.getByTestId('natural-published')).toBeVisible()
+    await expect(app.page.getByTestId('natural-value-0-0')).toHaveText('0.3')
+    await app.page.getByTestId('analysis-tab-reports').click()
+    await expect(app.page.getByTestId(`report-save-${report.id}`)).toBeEnabled()
+    const reopenedPdf = testInfo.outputPath('reopened-published-report.pdf')
+    await app.electronApp.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+    }, reopenedPdf)
+    await app.page.getByTestId(`report-save-${report.id}`).click()
+    await expect(app.page.getByTestId('report-notice')).toContainText(reopenedPdf)
+    expect(await readFile(reopenedPdf)).toEqual(await readFile(outputPdf))
+    expect(await reportList()).toHaveLength(1)
     expect(app.pageErrors).toEqual([])
     expect(await app.close()).toBe('graceful')
   } finally {

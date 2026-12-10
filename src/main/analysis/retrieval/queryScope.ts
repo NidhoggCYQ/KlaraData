@@ -1,14 +1,24 @@
 import sqlParser from 'node-sql-parser'
+import type { SqlDialect } from '@shared/analysisData'
 import { AnalysisError } from '../errors'
 import { readOnlySql } from '../sqlGuard'
 import { readOnlyDax } from '../powerbi/dax'
 import type { PbiSchema } from '@shared/analysisPowerBi'
 
-export function automaticSql(query: string, database: string, tables: { name: string }[]) {
-  const sql = readOnlySql(query),
-    allowed = new Set(tables.map((t) => t.name))
+export function automaticSql(
+  query: string,
+  database: string,
+  tables: { name: string }[],
+  dialect: SqlDialect = 'mysql',
+  schema = 'public'
+) {
+  const sql = readOnlySql(query, dialect),
+    allowed = new Set(tables.map((t) => t.name)),
+    allowedQualifier = dialect === 'postgres' ? schema : database
   try {
-    const ast = new sqlParser.Parser().astify(sql, { database: 'MySQL' })
+    const ast = new sqlParser.Parser().astify(sql, {
+      database: dialect === 'postgres' ? 'PostgresQL' : 'MySQL'
+    })
     if (Array.isArray(ast) || ast.type !== 'select') throw new Error()
     let count = 0,
       nodes = 0
@@ -27,7 +37,7 @@ export function automaticSql(query: string, database: string, tables: { name: st
           for (const part of node.from) {
             const from = part as Record<string, unknown>
             if (typeof from.table === 'string') {
-              if ((from.db != null && from.db !== database) || !allowed.has(from.table))
+              if ((from.db != null && from.db !== allowedQualifier) || !allowed.has(from.table))
                 throw new Error()
               count++
             } else if (

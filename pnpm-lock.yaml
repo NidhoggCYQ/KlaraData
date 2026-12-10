@@ -103,6 +103,9 @@ importers:
       cross-spawn:
         specifier: ^7.0.6
         version: 7.0.6
+      d3-sankey:
+        specifier: 0.12.3
+        version: 0.12.3
       diff:
         specifier: ^8.0.4
         version: 8.0.4
@@ -272,6 +275,9 @@ importers:
       '@tiptap/vue-3':
         specifier: ^2.27.2
         version: 2.27.2(@tiptap/core@2.27.2(@tiptap/pm@2.27.2))(@tiptap/pm@2.27.2)(vue@3.5.40(typescript-native-bridge@6.0.3-bridge.7.tsgo.7.0.2))
+      '@types/d3-sankey':
+        specifier: 0.12.5
+        version: 0.12.5
       '@types/node':
         specifier: ^24.13.2
         version: 24.13.3

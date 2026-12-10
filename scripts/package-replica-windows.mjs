@@ -33,7 +33,12 @@ async function download(url, file, expected) {
   return bytes
 }
 function command(executable, args, options = {}) {
-  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit', ...options })
+  const result = spawnSync(executable, args, {
+    cwd: root,
+    stdio: 'inherit',
+    windowsHide: true,
+    ...options
+  })
   if (result.error || result.status !== 0)
     throw new Error(`Command failed: ${path.basename(executable)} ${args.join(' ')}`, {
       cause: result.error
@@ -98,6 +103,16 @@ const pnpm = path.join(
 )
 command(process.execPath, ['scripts/generate-replica-icons.mjs'])
 command(process.execPath, [pnpm, 'run', 'build'])
+command(process.execPath, [
+  'scripts/plugin.mjs',
+  'bundle',
+  '--name',
+  'feishu',
+  '--platform',
+  'win32',
+  '--arch',
+  'x64'
+])
 command(
   process.execPath,
   [pnpm, 'exec', 'electron-builder', '--config', 'build/replica-windows.config.cjs', '--win', '--x64', '--publish', 'never'],

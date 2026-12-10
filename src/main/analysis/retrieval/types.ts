@@ -12,9 +12,10 @@ export type RawDataSession<S> = {
 }
 export type RemoteCatalog = {
   id: string
-  kind: 'mysql' | 'powerbi'
+  kind: 'mysql' | 'postgres' | 'powerbi'
   label: string
   database: string
+  schema?: string
   structure: unknown
   structureSha256: string
   issue?: string

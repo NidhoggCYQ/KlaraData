@@ -61,6 +61,7 @@ const performanceReporter = new RendererPerformanceReporter()
 provide(RENDERER_PERFORMANCE_REPORTER, performanceReporter)
 
 const route = useRoute()
+const isTaskWorkspaceRoute = computed(() => route.name === 'analysis')
 const configClient = createConfigClient()
 const notificationClient = createNotificationClient()
 const onboardingClient = createOnboardingClient()
@@ -77,7 +78,7 @@ const uiSettingsStore = useUiSettingsStore()
 const { setupFontListener } = useFontManager()
 setupFontListener()
 
-const { isWinMacOS, isMacOS } = useDeviceVersion()
+const { isMacOS } = useDeviceVersion()
 
 watch(
   isMacOS,
@@ -157,8 +158,6 @@ const ensureStartupWelcomeState = async () => {
     await router.isReady()
 
     const currentRoute = router.currentRoute.value
-    // Local Excel analysis does not require provider onboarding.
-    if (currentRoute.name === 'analysis') return
     const isWelcomeRoute = currentRoute.name === 'welcome' || currentRoute.path === '/welcome'
 
     if (isDevWelcomeOverrideEnabled()) {
@@ -168,39 +167,12 @@ const ensureStartupWelcomeState = async () => {
       return
     }
 
-    const initComplete = Boolean(await configClient.getSetting('init_complete'))
-    let onboardingState: Awaited<ReturnType<typeof onboardingClient.getState>> | null = null
-
-    try {
-      onboardingState = await onboardingClient.getState()
-    } catch (error) {
-      console.warn('[App] Failed to load onboarding state during startup:', error)
-    }
-
-    if (onboardingState?.status === 'completed') {
-      if (isWelcomeRoute) {
+    // SemaPath launches directly into the unified main workbench even before model setup.
+    if (isWelcomeRoute) {
+      const initComplete = Boolean(await configClient.getSetting('init_complete'))
+      if (initComplete) {
         await router.replace({ name: 'chat' })
       }
-      return
-    }
-
-    if (!initComplete || onboardingState?.status === 'active') {
-      if (!initComplete && onboardingState?.status !== 'active') {
-        try {
-          onboardingState = await onboardingClient.start()
-        } catch (error) {
-          console.warn('[App] Failed to start onboarding during startup:', error)
-        }
-      }
-
-      if (!isWelcomeRoute) {
-        await router.replace({ name: 'welcome' })
-      }
-      return
-    }
-
-    if (isWelcomeRoute) {
-      await router.replace({ name: 'chat' })
     }
   } finally {
     isStartupRouteReady.value = true
@@ -528,18 +500,19 @@ onBeforeUnmount(() => {
   <div
     data-testid="app-root"
     class="flex flex-col h-screen"
-    :class="isWinMacOS ? 'bg-window-background' : 'bg-background'"
+    :class="isMacOS ? 'bg-window-background' : 'bg-background'"
   >
     <TooltipProvider :delay-duration="200" :ignore-non-keyboard-focus="true">
       <AppBar />
-      <div class="flex flex-row h-0 grow relative overflow-hidden px-px py-px" :dir="langStore.dir">
+      <div class="flex flex-row h-0 grow relative overflow-hidden" :dir="langStore.dir">
         <div class="flex flex-row w-full h-full">
-          <WindowSideBar></WindowSideBar>
+          <WindowSideBar v-if="isStartupRouteReady && !isTaskWorkspaceRoute" />
 
           <!-- Main content area -->
           <div
             data-testid="app-main"
-            class="flex h-full min-h-0 flex-1 min-w-0 flex-col overflow-hidden rounded-tl-xl border-l border-t border-black/20 bg-background dark:border-white/10"
+            class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-border/70 bg-background"
+            :class="{ 'border-l': !isTaskWorkspaceRoute }"
           >
             <ToolchainMissingBanner />
             <div class="min-h-0 flex-1">

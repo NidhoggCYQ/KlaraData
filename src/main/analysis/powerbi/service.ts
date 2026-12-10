@@ -13,7 +13,7 @@ import {
   type PbiTarget,
   type PbiProvenance
 } from '@shared/analysisPowerBi'
-import type { PbiBinding, PbiSchema } from '@shared/analysisPowerBi'
+import type { PbiBinding, PbiMeasureDraft, PbiSchema } from '@shared/analysisPowerBi'
 import type { SnapshotPayload, RawDataSession } from '../retrieval/types'
 import type { AnalysisService } from '../service'
 import { AnalysisError } from '../errors'
@@ -21,6 +21,7 @@ import { PbiAuth } from './auth'
 import { PbiBridge } from './bridge'
 import { PbiCloud, NativeQuerySchema } from './cloud'
 import { daxTableName, readOnlyDax } from './dax'
+import { PbiMeasureGovernanceStore, type PbiMeasureExecutor } from './measureGovernance'
 
 type Job = { owner: number; cloud: boolean; controller: AbortController; progress: PbiProgress }
 const State = z.object({
@@ -31,13 +32,18 @@ const sha = (value: string) => createHash('sha256').update(value).digest('hex')
 export class PbiService {
   private readonly active = new Map<string, Job>()
   private state: z.infer<typeof State> | undefined
+  private readonly governance: PbiMeasureGovernanceStore
   constructor(
     private readonly analysis: Pick<AnalysisService, 'get' | 'addSnapshot'>,
     private readonly file: string,
     readonly auth: PbiAuth,
     private readonly bridge: PbiBridge = new PbiBridge(),
-    private readonly cloud: PbiCloud = new PbiCloud(auth, bridge)
+    private readonly cloud: PbiCloud = new PbiCloud(auth, bridge),
+    private readonly measureExecutor?: PbiMeasureExecutor
   ) {
+    this.governance = new PbiMeasureGovernanceStore(
+      path.join(path.dirname(file), 'powerbi-measures.json')
+    )
     auth.onChange = () => {
       for (const job of this.active.values())
         if (job.cloud && job.progress.stage !== 'saving')
@@ -57,10 +63,11 @@ export class PbiService {
     }
     return this.state!
   }
-  private save() {
+  private save(state: z.infer<typeof State>) {
     mkdirSync(path.dirname(this.file), { recursive: true })
-    writeFileSync(this.file + '.tmp', JSON.stringify(this.load()), { mode: 0o600 })
+    writeFileSync(this.file + '.tmp', JSON.stringify(state), { mode: 0o600 })
     renameSync(this.file + '.tmp', this.file)
+    this.state = state
   }
   binding(taskId: string) {
     this.analysis.get(taskId)
@@ -75,8 +82,8 @@ export class PbiService {
       target,
       createdAt: new Date().toISOString()
     })
-    this.load().bindings[taskId] = binding
-    this.save()
+    const state = this.load()
+    this.save({ ...state, bindings: { ...state.bindings, [taskId]: binding } })
     return binding
   }
   private selected(taskId: string, bindingId: string) {
@@ -106,7 +113,8 @@ export class PbiService {
       !job ||
       job.owner !== owner ||
       job.progress.requestId !== requestId ||
-      job.progress.stage === 'saving'
+      job.progress.stage === 'saving' ||
+      job.controller.signal.aborted
     )
       return false
     job.controller.abort(new AnalysisError(job.cloud ? 'PBI_CLOUD_CANCELLED' : 'PBI_CANCELLED'))
@@ -147,10 +155,14 @@ export class PbiService {
       if (job.progress.stage !== 'saving') job.controller.abort(new AnalysisError('PBI_TIMEOUT'))
     }, timeout)
     try {
+      job.controller.signal.throwIfAborted()
       const result = await action(job)
       job.controller.signal.throwIfAborted()
       if (cloud && epoch !== this.auth.epoch) throw new AnalysisError('PBI_ACCOUNT_CHANGED')
       return result
+    } catch (error) {
+      job.controller.signal.throwIfAborted()
+      throw error
     } finally {
       external?.removeEventListener('abort', abort)
       clearTimeout(timer)
@@ -418,6 +430,82 @@ export class PbiService {
       },
       300000,
       signal
+    )
+  }
+
+  measureState(taskId: string) {
+    this.analysis.get(taskId)
+    return this.governance.getState(taskId)
+  }
+
+  setMeasureWriteback(taskId: string, enabled: boolean) {
+    this.analysis.get(taskId)
+    return this.governance.setWritebackEnabled(taskId, enabled)
+  }
+
+  proposeMeasure(taskId: string, bindingId: string, schema: PbiSchema, draft: PbiMeasureDraft) {
+    const binding = this.selected(taskId, bindingId)
+    return this.governance.propose(taskId, binding, schema, draft)
+  }
+
+  approveMeasure(taskId: string, proposalId: string, diffSha256: string, reviewerNote = '') {
+    this.analysis.get(taskId)
+    return this.governance.approve(taskId, proposalId, diffSha256, reviewerNote)
+  }
+
+  rejectMeasure(taskId: string, proposalId: string, reviewerNote = '') {
+    this.analysis.get(taskId)
+    return this.governance.reject(taskId, proposalId, reviewerNote)
+  }
+
+  private resolveMeasureExecutor(binding: PbiBinding): PbiMeasureExecutor {
+    // Fabric/云端写回按决定保持暂缓，只读验收绝不依赖新增云端写权限
+    if (binding.target.kind === 'cloud') {
+      throw new AnalysisError('PBI_WRITEBACK_DISABLED')
+    }
+    if (this.measureExecutor) return this.measureExecutor
+    throw new AnalysisError('PBI_WRITEBACK_DISABLED')
+  }
+
+  applyMeasure(
+    taskId: string,
+    requestId: string,
+    proposalId: string,
+    approvalToken: string,
+    currentSchema: PbiSchema,
+    owner: number
+  ) {
+    const binding = this.binding(taskId)
+    if (!binding) throw new AnalysisError('PBI_MODEL_CHANGED')
+    return this.run(taskId, requestId, owner, binding.target.kind === 'cloud', async () =>
+      this.governance.apply(
+        taskId,
+        proposalId,
+        approvalToken,
+        binding,
+        currentSchema,
+        this.resolveMeasureExecutor(binding)
+      )
+    )
+  }
+
+  rollbackMeasure(
+    taskId: string,
+    requestId: string,
+    proposalId: string,
+    reviewerNote: string,
+    owner: number
+  ) {
+    const binding = this.binding(taskId)
+    if (!binding) throw new AnalysisError('PBI_MODEL_CHANGED')
+    return this.run(taskId, requestId, owner, binding.target.kind === 'cloud', async () =>
+      this.governance.rollback(
+        taskId,
+        proposalId,
+        binding,
+        reviewerNote,
+        this.resolveMeasureExecutor(binding)
+      )
     )
   }
 }

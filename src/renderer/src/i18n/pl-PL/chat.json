@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " i {count} więcej",
     "unnamedFile": "nienazwany plik",
     "audioInputUnsupportedTitle": "Obecny model nie obsługuje załączników audio",
-    "audioInputUnsupportedDescription": "Model {model} nie obsługuje wejścia audio. Zignorowano załączniki audio {count}."
+    "audioInputUnsupportedDescription": "Model {model} nie obsługuje wejścia audio. Zignorowano załączniki audio {count}.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Wznów kolejkę",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Buduj i odkrywaj"
+    "title": "Buduj i odkrywaj",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Przegląd zadań",

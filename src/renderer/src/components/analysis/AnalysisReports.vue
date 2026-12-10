@@ -1,28 +1,53 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { Button } from '@shadcn/components/ui/button'
 import { Input } from '@shadcn/components/ui/input'
 import { createAnalysisClient } from '@api/AnalysisClient'
+import ReportBodyEditor from './ReportBodyEditor.vue'
+import type { FrozenReportBody, ReportBody } from '@shared/analysisReportBody'
 import { AnalysisErrorCodes, type AnalysisTask } from '@shared/analysis'
-import type { ReportAnswer, ReportOptions, ReportRecord } from '@shared/analysisReport'
+import {
+  REPORT_TEMPLATES,
+  type ReportAnswer,
+  type ReportExportKind,
+  type ReportOptions,
+  type ReportRecord,
+  type ReportTemplate
+} from '@shared/analysisReport'
 const props = defineProps<{
   task: AnalysisTask
   initialTarget?: { kind: 'run' | 'turn'; id: string } | null
+  initialReportId?: string
 }>()
 const { t, locale } = useI18n()
 const client = createAnalysisClient()
 const records = ref<ReportRecord[]>([])
+const body = ref<ReportBody>([])
+const bodyValid = ref(true)
+const previousId = ref('')
+const nextId = ref('')
+const comparison = ref<{
+  previous: FrozenReportBody | null
+  next: FrozenReportBody | null
+  previousRecord: ReportRecord
+  nextRecord: ReportRecord
+} | null>(null)
+const readyReports = computed(() => records.value.filter((record) => record.status === 'ready'))
+watch([previousId, nextId], () => {
+  comparison.value = null
+})
 const title = ref(props.task.title)
 const selected = ref('')
 const format = ref<ReportOptions['format']>('a4')
+const template = ref<ReportTemplate>('standard')
 const reportLocale = ref<ReportOptions['locale']>(locale.value.startsWith('zh') ? 'zh-CN' : 'en-US')
 const working = ref(false)
 const loading = ref(true)
 const error = ref('')
 const notice = ref('')
-const activeId = ref('')
+const activeId = ref(props.initialReportId ?? '')
 let interval: ReturnType<typeof setInterval> | undefined
 let disposed = false
 const answers = computed(() =>
@@ -83,12 +108,25 @@ function poll() {
       void load(false)
     }, 1000)
 }
+async function focusReport(id?: string) {
+  if (!id || !records.value.some((record) => record.id === id)) return
+  activeId.value = id
+  await nextTick()
+  document.getElementById('report-panel-' + id)?.scrollIntoView({ block: 'nearest' })
+}
+watch(
+  () => props.initialReportId,
+  (id) => {
+    void focusReport(id)
+  }
+)
 async function load(initial = true) {
   try {
     const result = await client.reports(props.task.id)
     if (disposed) return
     records.value = result
     poll()
+    if (initial) await focusReport(props.initialReportId)
   } catch (cause) {
     if (!disposed) showError(cause)
   } finally {
@@ -114,7 +152,7 @@ function upsert(record: ReportRecord) {
   poll()
 }
 async function generate() {
-  if (!answer.value || !title.value.trim()) return
+  if (!answer.value || !title.value.trim() || !bodyValid.value) return
   const reference: ReportAnswer = {
     kind: answer.value.kind,
     id: answer.value.id,
@@ -125,10 +163,88 @@ async function generate() {
       await client.createReport(props.task.id, {
         requestId: crypto.randomUUID(),
         answer: reference,
-        options: { format: format.value, locale: reportLocale.value, title: title.value.trim() }
+        options: {
+          format: format.value,
+          locale: reportLocale.value,
+          title: title.value.trim(),
+          ...(template.value !== 'standard' ? { template: template.value } : {})
+        },
+        ...(body.value.length ? { body: body.value } : {})
       })
     )
   })
+}
+async function reuse(record: ReportRecord) {
+  await act(async () => {
+    if (!answers.value.some((item) => key(item) === key(record.answer)))
+      throw new Error('NOT_FOUND')
+    const saved = await client.reportContents(props.task.id, record.id)
+    selected.value = key(record.answer)
+    title.value = record.options.title
+    format.value = record.options.format
+    template.value = record.options.template ?? 'standard'
+    reportLocale.value = record.options.locale
+    body.value =
+      saved.body?.map((block) => {
+        if (block.kind !== 'node') return block
+        const { node: _frozen, ...reference } = block
+        return reference
+      }) ?? []
+    await nextTick()
+    document.querySelector('.report-form')?.scrollIntoView({ block: 'nearest' })
+  })
+}
+async function compareReports() {
+  const previousRecord = readyReports.value.find((record) => record.id === previousId.value)
+  const nextRecord = readyReports.value.find((record) => record.id === nextId.value)
+  if (!previousRecord || !nextRecord || previousRecord.id === nextRecord.id) return
+  await act(async () => {
+    const [a, b] = await Promise.all([
+      client.reportContents(props.task.id, previousRecord.id),
+      client.reportContents(props.task.id, nextRecord.id)
+    ])
+    comparison.value = { previous: a.body, next: b.body, previousRecord, nextRecord }
+  })
+}
+type FrozenBlock = FrozenReportBody[number]
+const compareRows = computed(() => {
+  const a = comparison.value?.previous ?? []
+  const b = comparison.value?.next ?? []
+  const ids = new Set([...a.map((block) => block.id), ...b.map((block) => block.id)])
+  return [...ids].flatMap((id) => {
+    const oldIndex = a.findIndex((block) => block.id === id)
+    const newIndex = b.findIndex((block) => block.id === id)
+    const before = a[oldIndex]
+    const after = b[newIndex]
+    if (oldIndex === newIndex && JSON.stringify(before) === JSON.stringify(after)) return []
+    return [
+      {
+        id,
+        before,
+        after,
+        oldIndex,
+        newIndex,
+        status: !before ? 'added' : !after ? 'removed' : 'changed'
+      }
+    ]
+  })
+})
+function describeBlock(block: FrozenBlock | undefined) {
+  if (!block) return '—'
+  if ('text' in block) return block.text
+  if (block.kind === 'node')
+    return (
+      'v' +
+      block.graphVersion +
+      ' · ' +
+      [block.node.title, block.node.detail].filter(Boolean).join(' · ')
+    )
+  const run = props.task.runs.find((item) => item.id === block.runId)
+  if (block.kind === 'fact') {
+    const value = run?.values.find((item) => item.id === block.valueId)
+    if (value) return [value.category, value.value, value.unit].filter(Boolean).join(' · ')
+  }
+  return run?.plan.question || run?.measureLabel || block.runId
 }
 async function retry(record: ReportRecord) {
   await act(async () => {
@@ -141,7 +257,7 @@ async function cancel(record: ReportRecord) {
     await load(false)
   })
 }
-async function save(record: ReportRecord, kind: 'pdf' | 'evidence') {
+async function save(record: ReportRecord, kind: ReportExportKind) {
   await act(async () => {
     const path = await client.saveReport(props.task.id, record.id, kind)
     if (path) notice.value = t('analysis.reports.saved', { path })
@@ -217,12 +333,32 @@ onBeforeUnmount(() => {
           <option value="en-US">English</option>
         </select></label
       >
+      <label class="report-wide"
+        >{{ t('analysis.reports.template')
+        }}<select v-model="template" data-testid="report-template" :disabled="working">
+          <option v-for="item in REPORT_TEMPLATES" :key="item" :value="item">
+            {{ t(`analysis.reports.templates.${item}`) }}
+          </option>
+        </select>
+        <span class="analysis-muted" data-testid="report-template-hint">{{
+          t(`analysis.reports.templateDescriptions.${template}`)
+        }}</span></label
+      >
+      <ReportBodyEditor
+        v-if="answer"
+        v-model="body"
+        class="report-wide"
+        :task="task"
+        :answer="answer"
+        :disabled="working"
+        @valid="bodyValid = $event"
+      />
       <div class="report-form-actions report-wide">
         <p class="analysis-muted">{{ t('analysis.reports.freezeHint') }}</p>
         <Button
           type="submit"
           data-testid="report-create"
-          :disabled="working || !answer || !title.trim()"
+          :disabled="working || !answer || !title.trim() || !bodyValid"
           ><Icon
             :icon="working ? 'lucide:loader-circle' : 'lucide:file-down'"
             :class="{ spinning: working }"
@@ -242,12 +378,76 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="loading" class="analysis-muted" role="status">{{ t('analysis.working') }}</p>
     <p v-else-if="!records.length" class="analysis-muted">{{ t('analysis.reports.noReports') }}</p>
-    <ol v-else class="report-list">
+    <details v-if="readyReports.length > 1" class="report-compare">
+      <summary>{{ t('analysis.reportBody.compare') }}</summary>
+      <div class="report-compare-fields">
+        <label
+          >{{ t('analysis.reportBody.before') }}
+          <select v-model="previousId" data-testid="report-compare-before" :disabled="working">
+            <option value="" disabled>{{ t('analysis.reportBody.chooseReport') }}</option>
+            <option v-for="record in readyReports" :key="record.id" :value="record.id">
+              {{ record.options.title }} · {{ date(record.createdAt) }}
+            </option>
+          </select>
+        </label>
+        <label
+          >{{ t('analysis.reportBody.after') }}
+          <select v-model="nextId" data-testid="report-compare-after" :disabled="working">
+            <option value="" disabled>{{ t('analysis.reportBody.chooseReport') }}</option>
+            <option v-for="record in readyReports" :key="record.id" :value="record.id">
+              {{ record.options.title }} · {{ date(record.createdAt) }}
+            </option>
+          </select>
+        </label>
+        <Button
+          size="sm"
+          type="button"
+          variant="outline"
+          data-testid="report-compare"
+          :disabled="working || !previousId || !nextId || previousId === nextId"
+          @click="compareReports"
+          >{{ t('analysis.reportBody.compare') }}</Button
+        >
+      </div>
+      <div v-if="comparison" class="report-diffs" data-testid="report-differences">
+        <p
+          v-if="
+            comparison.previousRecord.answer.candidateHash !==
+            comparison.nextRecord.answer.candidateHash
+          "
+        >
+          {{ t('analysis.reportBody.answerChanged') }}
+        </p>
+        <p v-if="!compareRows.length">{{ t('analysis.reportBody.same') }}</p>
+        <ol v-else class="report-diff-list">
+          <li v-for="row in compareRows" :key="row.id">
+            <strong
+              >{{ t('analysis.reportBody.changes.' + row.status) }} ·
+              {{ t('analysis.reportBody.kinds.' + (row.after ?? row.before)!.kind) }}</strong
+            >
+            <div class="report-compare-fields">
+              <p>
+                {{ t('analysis.reportBody.before') }}
+                {{ row.oldIndex >= 0 ? '(' + (row.oldIndex + 1) + ')' : '' }} ·
+                {{ describeBlock(row.before) }}
+              </p>
+              <p>
+                {{ t('analysis.reportBody.after') }}
+                {{ row.newIndex >= 0 ? '(' + (row.newIndex + 1) + ')' : '' }} ·
+                {{ describeBlock(row.after) }}
+              </p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </details>
+    <ol v-if="records.length" class="report-list">
       <li
         v-for="record in records"
         :key="record.id"
         class="report-entry"
         :class="{ 'report-active': activeId === record.id }"
+        :id="'report-panel-' + record.id"
         :data-testid="`report-${record.id}`"
         :data-report-status="record.status"
       >
@@ -273,7 +473,8 @@ onBeforeUnmount(() => {
           {{
             t(record.options.format === 'a4' ? 'analysis.reports.a4' : 'analysis.reports.slides')
           }}
-          · {{ date(record.createdAt)
+          · {{ t(`analysis.reports.templates.${record.options.template ?? 'standard'}`) }} ·
+          {{ date(record.createdAt)
           }}<template v-if="last(record).pages">
             · {{ t('analysis.reports.pages', { count: last(record).pages }) }} ·
             {{ size(last(record).bytes!) }}</template
@@ -291,6 +492,17 @@ onBeforeUnmount(() => {
           {{ t('analysis.reports.fingerprint') }} <span>{{ record.snapshotHash }}</span>
         </p>
         <div class="report-actions">
+          <Button
+            v-if="record.status === 'ready'"
+            type="button"
+            size="sm"
+            variant="outline"
+            :data-testid="'report-reuse-' + record.id"
+            :disabled="working"
+            @click="reuse(record)"
+          >
+            {{ t('analysis.reportBody.reuse') }}
+          </Button>
           <template v-if="record.status === 'ready'"
             ><Button
               type="button"
@@ -305,6 +517,13 @@ onBeforeUnmount(() => {
               :disabled="working"
               @click="save(record, 'pdf')"
               >{{ t('analysis.reports.savePdf') }}</Button
+            ><Button
+              type="button"
+              variant="outline"
+              :data-testid="'report-bundle-' + record.id"
+              :disabled="working"
+              @click="save(record, 'bundle')"
+              >{{ t('analysis.reports.saveBundle') }}</Button
             ><button
               type="button"
               class="analysis-button"
@@ -367,6 +586,51 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.report-compare {
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+}
+.report-compare summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.report-compare-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: end;
+  margin-top: 8px;
+}
+.report-compare-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.report-compare-fields select {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  max-width: min(320px, 75vw);
+  padding: 6px;
+  background: var(--background);
+}
+.report-diffs {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+.report-diff-list {
+  list-style: disc;
+  padding-inline-start: 20px;
+}
+.report-diff-list li + li {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.report-diff-list p {
+  flex: 1 1 220px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .analysis-reports {
   padding: 24px 28px 40px;
   width: 100%;
@@ -508,6 +772,8 @@ onBeforeUnmount(() => {
 }
 .report-active {
   scroll-margin-top: 16px;
+  outline: 1px solid var(--analysis-blue);
+  outline-offset: -1px;
 }
 @media (max-width: 900px) {
   .analysis-reports {

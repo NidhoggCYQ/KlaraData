@@ -11,6 +11,7 @@ import {
   type AnalysisPlan,
   type AnalysisSource
 } from '@shared/analysis'
+import type { MetricRunInput, MetricVersion } from '@shared/analysisMetric'
 import { AnalysisError } from './errors'
 import { DatasetBuildSchema, type JoinInput } from '@shared/analysisData'
 import { FileResultsBuildSchema, type FileExecutionMetadata } from './fileResult'
@@ -22,6 +23,13 @@ export type WorkbookJob =
   | { kind: 'describe'; source: AnalysisSource }
   | { kind: 'preview'; source: AnalysisSource; sheet: string; headerRow: number; page: number }
   | { kind: 'calculate'; source: AnalysisSource; plan: AnalysisPlan }
+  | {
+      kind: 'metric'
+      input: MetricRunInput
+      revision: MetricVersion
+      source: AnalysisSource
+      baseline?: AnalysisSource
+    }
 let active = 0
 type WaitingJob = { grant: () => void }
 const waiting: WaitingJob[] = []
@@ -118,6 +126,12 @@ export const previewSource = (
 ) => runJob({ kind: 'preview', source, sheet, headerRow, page }, AnalysisPreviewSchema)
 export const calculateSource = (source: AnalysisSource, plan: AnalysisPlan, signal?: AbortSignal) =>
   runJob({ kind: 'calculate', source, plan }, AnalysisRunSchema, signal)
+export const calculateMetricSource = (
+  input: MetricRunInput,
+  revision: MetricVersion,
+  source: AnalysisSource,
+  baseline?: AnalysisSource
+) => runJob({ kind: 'metric', input, revision, source, baseline }, AnalysisRunSchema)
 export const describeSource = (source: AnalysisSource, signal?: AbortSignal) =>
   runJob({ kind: 'describe', source }, WorkbookCatalogSchema, signal)
 export const buildFileResultSnapshots = (

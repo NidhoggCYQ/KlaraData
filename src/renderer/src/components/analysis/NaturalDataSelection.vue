@@ -5,7 +5,12 @@ import { Icon } from '@iconify/vue'
 import type { AnalysisTask } from '@shared/analysis'
 import type { RetrievalSelection, RetrievalTargets } from '@shared/analysisAcquisition'
 import { createAnalysisClient } from '@api/AnalysisClient'
-const props = defineProps<{ task: AnalysisTask; busy: boolean; locked: boolean }>()
+const props = defineProps<{
+  task: AnalysisTask
+  busy: boolean
+  locked: boolean
+  connectionRevision: number
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: RetrievalSelection | undefined] }>()
 const { t } = useI18n()
 const client = createAnalysisClient()
@@ -16,6 +21,7 @@ const files = ref<string[]>([])
 const transport = ref<'rest' | 'xmla'>('rest')
 const loading = ref(false)
 let loaded = false
+let loadedRevision = props.connectionRevision
 const hasPowerBi = computed(() =>
   targets.value.targets.some(
     (target) => target.kind === 'powerbi' && selected.value.includes(target.id)
@@ -29,21 +35,27 @@ const hasCloudPowerBi = computed(() =>
       selected.value.includes(target.id)
   )
 )
-function targetDisabled(id: string, kind: 'mysql' | 'powerbi') {
+function targetDisabled(id: string, kind: 'mysql' | 'postgres' | 'powerbi') {
+  const isSql = kind === 'mysql' || kind === 'postgres'
   return (
     props.busy ||
     (!selected.value.includes(id) &&
       (selected.value.length >= 4 ||
-        (kind === 'mysql' &&
-          targets.value.targets.filter((t) => t.kind === 'mysql' && selected.value.includes(t.id))
-            .length >= 3)))
+        (isSql &&
+          targets.value.targets.filter(
+            (t) => (t.kind === 'mysql' || t.kind === 'postgres') && selected.value.includes(t.id)
+          ).length >= 3)))
   )
 }
 async function refresh() {
   if (props.busy || loading.value) return
   loading.value = true
+  const revision = props.connectionRevision
+  loadedRevision = revision
   try {
-    targets.value = await client.dataTargets(props.task.id)
+    const available = await client.dataTargets(props.task.id)
+    if (revision !== props.connectionRevision) return
+    targets.value = available
     selected.value = loaded
       ? selected.value.filter((id) => targets.value.targets.some((target) => target.id === id))
       : targets.value.targets
@@ -51,18 +63,22 @@ async function refresh() {
           .map((target) => target.id)
           .concat(
             targets.value.targets
-              .filter((target) => target.kind === 'mysql')
+              .filter((target) => target.kind === 'mysql' || target.kind === 'postgres')
               .slice(0, 3)
               .map((target) => target.id)
           )
     loaded = true
   } catch {
+    if (revision !== props.connectionRevision) return
     targets.value = { targets: [], issues: ['STORAGE_ERROR'] }
     selected.value = []
   } finally {
     loading.value = false
   }
 }
+watch([() => props.connectionRevision, () => props.busy, loading], ([revision, busy, loading]) => {
+  if (!busy && !loading && revision !== loadedRevision) void refresh()
+})
 watch(
   () => props.locked,
   (locked) => {
@@ -140,8 +156,14 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
             data-testid="natural-target"
           />
           <span
-            >{{ target.kind === 'mysql' ? 'MySQL' : 'Power BI' }} · {{ target.label }}
-            <span class="detail">· {{ target.detail }}</span></span
+            >{{
+              target.kind === 'mysql'
+                ? 'MySQL'
+                : target.kind === 'postgres'
+                  ? 'PostgreSQL'
+                  : 'Power BI'
+            }}
+            · {{ target.label }} <span class="detail">· {{ target.detail }}</span></span
           >
         </label>
       </fieldset>

@@ -8,6 +8,8 @@ import { createAnalysisClient } from '@api/AnalysisClient'
 import { createConfigClient } from '@api/ConfigClient'
 import {
   AnalysisErrorCodes,
+  isSameAnalysisSourceVersion,
+  type AnalysisErrorCode,
   type AnalysisTask,
   type AnalysisModel,
   type NaturalProgress,
@@ -18,7 +20,12 @@ import AnalysisMap from './AnalysisMap.vue'
 import NaturalDataSelection from './NaturalDataSelection.vue'
 import RetrievalTrace from './RetrievalTrace.vue'
 import type { RetrievalSelection } from '@shared/analysisAcquisition'
-const props = defineProps<{ task: AnalysisTask; globalBusy: boolean; selectedTurnId?: string }>()
+const props = defineProps<{
+  task: AnalysisTask
+  globalBusy: boolean
+  connectionRevision: number
+  selectedTurnId?: string
+}>()
 const emit = defineEmits<{
   updated: [task: AnalysisTask]
   busy: [busy: boolean]
@@ -26,6 +33,8 @@ const emit = defineEmits<{
   derived: [turnId: string, factId: string]
   report: [kind: 'turn', id: string]
   source: [id: string]
+  'repair-source': []
+  'repair-connection': [kind: 'local' | 'cloud']
   'update:selectedTurnId': [id: string]
 }>()
 const { t } = useI18n()
@@ -38,7 +47,22 @@ const retrieval = ref<RetrievalSelection>()
 const localBusy = ref(false)
 const requestId = ref('')
 const progress = ref<NaturalProgress | null>(null)
-const error = ref('')
+const error = ref<AnalysisErrorCode | ''>('')
+const staleConnection = computed(
+  () =>
+    error.value === 'PBI_MODEL_CHANGED' ||
+    error.value === 'PBI_NOT_FOUND' ||
+    error.value === 'PBI_ACCOUNT_CHANGED'
+)
+watch(
+  () => props.connectionRevision,
+  () => {
+    if (staleConnection.value) error.value = ''
+  }
+)
+const stopping = ref(false)
+let alive = true
+let modelVersion = 0
 const selectedTurnId = ref(props.selectedTurnId ?? props.task.turns.at(-1)?.id ?? '')
 watch(
   () => props.selectedTurnId,
@@ -55,11 +79,8 @@ const historicalChanged = computed(
   () =>
     turn.value?.queryRuns.some((reference) => {
       const run = props.task.runs.find((run) => run.id === reference.runId)
-      return (
-        !run ||
-        props.task.sources.find((source) => source.id === run.source.id)?.sha256 !==
-          run.source.sha256
-      )
+      const active = run && props.task.sources.find((source) => source.id === run.source.id)
+      return !run || !isSameAnalysisSourceVersion(active, run.source)
     }) ?? false
 )
 const scopeQuery = ref('')
@@ -173,22 +194,29 @@ const canAsk = computed(
 )
 const draftKey = `semapath.natural.draft.${props.task.id}`
 function showError(cause: unknown) {
-  const code =
-    cause instanceof Error &&
-    AnalysisErrorCodes.includes(cause.message as (typeof AnalysisErrorCodes)[number])
-      ? cause.message
-      : 'STORAGE_ERROR'
-  error.value = t(`analysis.errors.${code}`)
+  const code = cause instanceof Error ? (cause.message as AnalysisErrorCode) : 'STORAGE_ERROR'
+  error.value = AnalysisErrorCodes.includes(code) ? code : 'STORAGE_ERROR'
+}
+async function repairConnection() {
+  try {
+    const binding = await client.pbiBinding(props.task.id)
+    if (alive) emit('repair-connection', binding?.target.kind ?? 'local')
+  } catch (cause) {
+    if (alive) showError(cause)
+  }
 }
 async function loadModels() {
+  const version = ++modelVersion
   try {
-    models.value = await client.models()
+    const available = await client.models()
+    if (!alive || version !== modelVersion) return
+    models.value = available
     if (!models.value.some((model) => modelKey(model) === selectedModel.value)) {
       const fallback = models.value.find((model) => model.isDefault) ?? models.value[0]
       selectedModel.value = fallback ? modelKey(fallback) : ''
     }
   } catch (cause) {
-    showError(cause)
+    if (alive && version === modelVersion && !localBusy.value && !error.value) showError(cause)
   }
 }
 watch(question, (value) => {
@@ -220,44 +248,62 @@ async function ask() {
   const selected = model.value
   setBusy(true)
   error.value = ''
-  requestId.value = crypto.randomUUID()
+  const id = crypto.randomUUID()
+  requestId.value = id
+  stopping.value = false
   progress.value = null
+  let pollVersion = 0
   interval = setInterval(() => {
+    const version = ++pollVersion
     void client
       .status(props.task.id)
       .then((value) => {
-        progress.value = value
+        if (
+          alive &&
+          requestId.value === id &&
+          !stopping.value &&
+          version === pollVersion &&
+          value?.requestId === id
+        )
+          progress.value = value
       })
       .catch(() => {})
   }, 1200)
   try {
     const updated = await client.ask(props.task.id, {
-      requestId: requestId.value,
+      requestId: id,
       question: question.value.trim(),
       providerId: selected.providerId,
       modelId: selected.modelId,
       ...(retrieval.value ? { retrieval: retrieval.value } : {}),
       ...(continuation.value ? { continuation: continuation.value } : { newRoot: true })
     })
+    if (!alive || requestId.value !== id || stopping.value) return
     emit('updated', updated)
     selectedTurnId.value = updated.turns.at(-1)?.id ?? ''
     question.value = ''
   } catch (cause) {
-    showError(cause)
+    if (alive && requestId.value === id && !stopping.value) showError(cause)
   } finally {
     if (interval) clearInterval(interval)
     interval = undefined
     requestId.value = ''
     progress.value = null
-    setBusy(false)
+    stopping.value = false
+    if (alive) setBusy(false)
   }
 }
 async function stop() {
-  if (!requestId.value) return
+  const id = requestId.value
+  if (!id || stopping.value) return
   try {
-    await client.cancel(props.task.id, requestId.value)
+    if ((await client.cancel(props.task.id, id)) && alive && requestId.value === id) {
+      stopping.value = true
+      progress.value = null
+      error.value = 'ANALYSIS_CANCELLED'
+    }
   } catch (cause) {
-    showError(cause)
+    if (alive && requestId.value === id && !stopping.value) showError(cause)
   }
 }
 async function publish() {
@@ -304,6 +350,7 @@ onMounted(() => {
   window.addEventListener('focus', loadModels)
 })
 onBeforeUnmount(() => {
+  alive = false
   window.removeEventListener('focus', loadModels)
   if (interval) clearInterval(interval)
   if (requestId.value) void client.cancel(props.task.id, requestId.value).catch(() => {})
@@ -512,6 +559,7 @@ onBeforeUnmount(() => {
         :task="task"
         :busy="localBusy || globalBusy"
         :locked="!!inheritedScope"
+        :connection-revision="connectionRevision"
       />
       <label :for="`natural-question-${task.id}`">{{ t('analysis.natural.question') }}</label>
       <Textarea
@@ -533,9 +581,31 @@ onBeforeUnmount(() => {
         role="alert"
         data-testid="natural-error"
       >
-        <Icon icon="lucide:circle-alert" aria-hidden="true" /><span>{{ error }}</span>
+        <Icon icon="lucide:circle-alert" aria-hidden="true" />
+        <span>{{ t('analysis.errors.' + error) }}</span>
+        <Button
+          v-if="error === 'SOURCE_CHANGED' || error === 'FILE_UNREADABLE'"
+          type="button"
+          variant="outline"
+          data-testid="natural-repair-file"
+          @click="emit('repair-source')"
+          >{{ t('analysis.browse') }}</Button
+        >
+        <Button
+          v-else-if="staleConnection"
+          type="button"
+          variant="outline"
+          data-testid="natural-repair-pbi"
+          @click="repairConnection"
+          >{{ t('analysis.connect') }}</Button
+        >
       </div>
-      <div v-if="requestId" role="status" class="natural-progress" data-testid="natural-progress">
+      <div
+        v-if="requestId && !stopping"
+        role="status"
+        class="natural-progress"
+        data-testid="natural-progress"
+      >
         <Icon icon="lucide:loader-circle" class="spinning" aria-hidden="true" />{{
           t(`analysis.natural.stages.${progress?.stage ?? 'preparing'}`)
         }}
@@ -567,6 +637,7 @@ onBeforeUnmount(() => {
           data-testid="natural-stop"
           type="button"
           variant="outline"
+          :disabled="stopping || progress?.stage === 'saving'"
           @click="stop"
           ><Icon icon="lucide:square" aria-hidden="true" />{{ t('analysis.natural.stop') }}</Button
         ><Button v-else type="submit" data-testid="natural-ask" :disabled="!canAsk"

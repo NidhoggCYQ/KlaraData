@@ -1,9 +1,30 @@
 import mysql, { type Connection, type FieldPacket } from 'mysql2'
-import type { SqlConnectionInput } from '@shared/analysisData'
+import type { SqlConnectionInput, SqlDialect } from '@shared/analysisData'
 import { AnalysisError } from './errors'
-import { readOnlySql } from './sqlGuard'
+import { PostgresReadOnlyClient, pgFailure } from './postgresClient'
+import { readOnlySql, sqlIdentifier } from './sqlGuard'
 
-export type SqlResult = { rows: (string | null)[][]; fields: FieldPacket[]; serverVersion: string }
+export type SqlField = { name: string; typeName: string }
+export type SqlResult = { rows: (string | null)[][]; fields: SqlField[]; serverVersion: string }
+export type SqlSchemaTable = {
+  name: string
+  columns: { name: string; type: string; nullable: boolean }[]
+}
+
+export function sqlDialectOf(config: Pick<SqlConnectionInput, 'dialect'>): SqlDialect {
+  return config.dialect ?? 'mysql'
+}
+
+export function sqlSchemaOf(config: Pick<SqlConnectionInput, 'dialect' | 'database' | 'schema'>) {
+  return sqlDialectOf(config) === 'postgres' ? config.schema?.trim() || 'public' : config.database
+}
+
+function mysqlFieldType(field: FieldPacket): string {
+  return field.columnType == null
+    ? 'UNKNOWN'
+    : String(mysql.Types[field.columnType] ?? field.columnType)
+}
+
 export function sqlFailure(error: unknown): AnalysisError {
   if (error instanceof AnalysisError) return error
   const code = (error as { code?: string })?.code
@@ -24,6 +45,7 @@ export function sqlFailure(error: unknown): AnalysisError {
     return new AnalysisError('SQL_CONNECT_FAILED')
   return new AnalysisError('SQL_QUERY_FAILED')
 }
+
 export async function withSql<T>(
   config: SqlConnectionInput,
   signal: AbortSignal,
@@ -85,6 +107,49 @@ export async function withSql<T>(
     connection.destroy()
   }
 }
+
+export async function withPostgres<T>(
+  config: SqlConnectionInput,
+  signal: AbortSignal,
+  action: (client: PostgresReadOnlyClient) => Promise<T>
+): Promise<T> {
+  if (signal.aborted) throw signal.reason
+  const client = new PostgresReadOnlyClient(config)
+  let rejectAbort: ((error: unknown) => void) | undefined
+  const cancelled = new Promise<never>((_, reject) => {
+    rejectAbort = reject
+  })
+  const abort = () => {
+    client.sendCancelRequest()
+    client.destroy()
+    rejectAbort?.(signal.reason ?? new AnalysisError('SQL_CANCELLED'))
+  }
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    const pending = (async () => {
+      await client.connect(signal)
+      if (signal.aborted) throw signal.reason
+      const schema = sqlSchemaOf(config)
+      await client.query('BEGIN TRANSACTION READ ONLY', signal, 1)
+      await client.query('SET LOCAL default_transaction_read_only = on', signal, 1)
+      await client.query('SET LOCAL statement_timeout = 20000', signal, 1)
+      await client.query('SET LOCAL search_path = ' + sqlIdentifier(schema, 'postgres'), signal, 1)
+      return action(client)
+    })()
+    if (signal.aborted) abort()
+    return await Promise.race([pending, cancelled])
+  } catch (error) {
+    if (signal.aborted)
+      throw signal.reason instanceof AnalysisError
+        ? signal.reason
+        : new AnalysisError('SQL_CANCELLED')
+    throw pgFailure(error)
+  } finally {
+    signal.removeEventListener('abort', abort)
+    client.destroy()
+  }
+}
+
 export function readSqlRows(
   connection: Connection,
   sql: string,
@@ -128,12 +193,105 @@ export function readSqlRows(
     if (signal.aborted) cancel()
   })
 }
+
+export async function testSqlConnection(
+  config: SqlConnectionInput,
+  signal: AbortSignal
+): Promise<string> {
+  if (sqlDialectOf(config) === 'postgres') {
+    return withPostgres(config, signal, async (client) => {
+      const result = await client.query('SELECT version()', signal, 1)
+      return result.rows[0]?.[0] ?? ''
+    })
+  }
+  return withSql(config, signal, async (connection) => {
+    const result = await readSqlRows(connection, 'SELECT VERSION()', signal, 1)
+    return result.rows[0]?.[0] ?? ''
+  })
+}
+
+function collectSchemaTables(rows: (string | null)[][]): SqlSchemaTable[] {
+  const tables = new Map<string, SqlSchemaTable>()
+  for (const row of rows) {
+    const [name, column, type, nullable] = row
+    if (!name || !column || !type) continue
+    const table = tables.get(name) ?? { name, columns: [] }
+    table.columns.push({ name: column, type, nullable: nullable === 'YES' })
+    tables.set(name, table)
+  }
+  return [...tables.values()]
+}
+
+export async function readSqlSchema(
+  config: SqlConnectionInput,
+  signal: AbortSignal
+): Promise<SqlSchemaTable[]> {
+  if (sqlDialectOf(config) === 'postgres') {
+    const schema = sqlSchemaOf(config).replaceAll("'", "''")
+    return withPostgres(config, signal, async (client) => {
+      const result = await client.query(
+        "SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_catalog = current_database() AND table_schema = '" +
+          schema +
+          "' ORDER BY table_name, ordinal_position",
+        signal
+      )
+      return collectSchemaTables(result.rows)
+    })
+  }
+  return withSql(config, signal, async (connection) => {
+    const result = await readSqlRows(
+      connection,
+      'SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ' +
+        "'" +
+        config.database.replaceAll("'", "''") +
+        "'" +
+        ' ORDER BY TABLE_NAME,ORDINAL_POSITION',
+      signal
+    )
+    return collectSchemaTables(result.rows)
+  })
+}
+
+export async function previewSqlTable(
+  config: SqlConnectionInput,
+  table: string,
+  signal: AbortSignal
+): Promise<{ columns: string[]; rows: (string | null)[][] }> {
+  const dialect = sqlDialectOf(config)
+  const qualifier = sqlSchemaOf(config)
+  const previewSql =
+    'SELECT * FROM ' +
+    sqlIdentifier(qualifier, dialect) +
+    '.' +
+    sqlIdentifier(table, dialect) +
+    ' LIMIT 50'
+  const result = await executeSql(config, previewSql, signal)
+  return { columns: result.fields.map((f) => f.name), rows: result.rows }
+}
+
 export async function executeSql(
   config: SqlConnectionInput,
   query: string,
   signal: AbortSignal
 ): Promise<SqlResult> {
-  const validated = readOnlySql(query)
+  const dialect = sqlDialectOf(config)
+  const validated = readOnlySql(query, dialect)
+  if (dialect === 'postgres') {
+    return withPostgres(config, signal, async (client) => {
+      const version = await client.query('SELECT version()', signal, 1)
+      const result = await client.query(validated, signal)
+      if (
+        !result.fields.length ||
+        new Set(result.fields.map((f) => f.name)).size !== result.fields.length
+      )
+        throw new AnalysisError('SQL_QUERY_FAILED')
+      return {
+        rows: result.rows,
+        fields: result.fields.map((f) => ({ name: f.name, typeName: f.typeName })),
+        serverVersion: version.rows[0]?.[0] ?? ''
+      }
+    })
+  }
   return withSql(config, signal, async (connection) => {
     const version = await readSqlRows(connection, 'SELECT VERSION()', signal, 1)
     const result = await readSqlRows(connection, validated, signal)
@@ -142,6 +300,10 @@ export async function executeSql(
       new Set(result.fields.map((f) => f.name)).size !== result.fields.length
     )
       throw new AnalysisError('SQL_QUERY_FAILED')
-    return { ...result, serverVersion: version.rows[0][0] ?? '' }
+    return {
+      rows: result.rows,
+      fields: result.fields.map((f) => ({ name: f.name, typeName: mysqlFieldType(f) })),
+      serverVersion: version.rows[0]?.[0] ?? ''
+    }
   })
 }

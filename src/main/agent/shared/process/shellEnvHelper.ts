@@ -360,6 +360,7 @@ export async function resolveShellBootstrapEnv(): Promise<Record<string, string>
   return await new Promise<Record<string, string>>((resolve, reject) => {
     const child = spawn(shell, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
       env: {
         ...process.env,
         TERM: process.env.TERM || 'dumb'

@@ -143,4 +143,24 @@ describe('useChatInputFiles', () => {
     expect(original.requestedRepresentation).toBeUndefined()
     expect(emit).toHaveBeenCalledWith('file-upload', files.selectedFiles.value)
   })
+
+  it('surfaces structured attachment boundary reasons and rejects oversized images before IPC', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const emit = vi.fn()
+    const hugeImage = new File(['x'], 'huge.png', { type: 'image/png' })
+    Object.defineProperty(hugeImage, 'size', { value: 31 * 1024 * 1024 })
+    const target = { files: createFileList([hugeImage]), value: 'x' }
+
+    const files = useChatInputFiles(ref(undefined), emit, t)
+    await files.handleFileSelect({ target } as unknown as Event)
+
+    expect(fileClient.writeImageBase64).not.toHaveBeenCalled()
+    expect(notifyMock).toHaveBeenCalledWith({
+      kind: 'error',
+      code: 'chat.attachment.processingFailed',
+      title: 'Attachment failed',
+      description: 'Could not process 1 files: huge.png (chat.input.fileUploadReason.tooLarge)'
+    })
+    consoleSpy.mockRestore()
+  })
 })

@@ -22,6 +22,15 @@ export interface CronJobRunRow {
   updated_at: number
 }
 
+export interface CronJobRunSummaryRow {
+  job_id: string
+  total: number
+  completed: number
+  failed: number
+  cancelled: number
+  active: number
+}
+
 export interface CronJobRunInsertInput {
   id?: string
   jobId: string
@@ -303,6 +312,63 @@ export class CronJobRunsTable extends BaseTable {
          LIMIT ?`
       )
       .all(jobId, safeLimit) as CronJobRunRow[]
+  }
+
+  summarizeByJobIds(jobIds: string[]): CronJobRunSummaryRow[] {
+    if (jobIds.length === 0) return []
+    const results: CronJobRunSummaryRow[] = []
+    for (let offset = 0; offset < jobIds.length; offset += 200) {
+      const chunk = jobIds.slice(offset, offset + 200)
+      const placeholders = chunk.map(() => '?').join(', ')
+      const rows = this.db
+        .prepare(
+          `SELECT
+             job_id,
+             COUNT(*) AS total,
+             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+             SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+             SUM(CASE WHEN status IN ('queued', 'running') THEN 1 ELSE 0 END) AS active
+           FROM cron_job_runs
+           WHERE job_id IN (${placeholders})
+           GROUP BY job_id`
+        )
+        .all(...chunk) as CronJobRunSummaryRow[]
+      results.push(...rows)
+    }
+    return results
+  }
+
+  listLatestByJobIds(jobIds: string[]): CronJobRunRow[] {
+    if (jobIds.length === 0) return []
+    const results: CronJobRunRow[] = []
+    for (let offset = 0; offset < jobIds.length; offset += 200) {
+      const chunk = jobIds.slice(offset, offset + 200)
+      const placeholders = chunk.map(() => '?').join(', ')
+      const rows = this.db
+        .prepare(
+          `SELECT r.*
+           FROM cron_job_runs r
+           INNER JOIN (
+             SELECT job_id, MAX(created_at) AS max_created_at
+             FROM cron_job_runs
+             WHERE job_id IN (${placeholders})
+             GROUP BY job_id
+           ) latest
+             ON r.job_id = latest.job_id
+            AND r.created_at = latest.max_created_at
+           ORDER BY r.job_id ASC, r.created_at DESC, r.id DESC`
+        )
+        .all(...chunk) as CronJobRunRow[]
+      const seen = new Set<string>()
+      for (const row of rows) {
+        if (!seen.has(row.job_id)) {
+          seen.add(row.job_id)
+          results.push(row)
+        }
+      }
+    }
+    return results
   }
 
   deleteByJob(jobId: string): number {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AnalysisPlan, AnalysisRun, AnalysisSource } from '@shared/analysis'
 import {
   METHOD_RULES,
+  hasAcyclicStudyFlow,
   localized,
   type ChartKind,
   type StudyChart,
@@ -228,97 +229,241 @@ export function calculateStudy(context: StudyContext): AnalysisRun {
     const periods = [...group(validRows, (row) => datePeriod(row.date!))].sort(([a], [b]) =>
       a.localeCompare(b)
     )
-    column('value', headers[plan.measure] || '记录数 / Count', plan.unit)
-    column('difference', '变化量 / Difference', plan.unit)
-    column('change', '变化率 / Change', '%')
-    const points: StudyChartPoint[] = []
-    let previous: { period: string; value: Q; items: StudyInputRow[] } | undefined
-    let gaps = 0
-    for (const [period, items] of periods) {
-      const value = aggregate(items)!
-      const id = fact(
-        period,
-        value,
-        items,
-        `${plan.operation}(${plan.measure || 'rows'})`,
-        plan.unit
-      )
-      const cells: Record<string, string> = { value: id }
-      if (previous) {
-        if (nextTime(previous.period) !== periodTime(period)) gaps++
-        else {
-          const delta = minus(value, previous.value)
-          cells.difference = fact(
-            `${period} · 变化量`,
-            delta,
-            [...items, ...previous.items],
-            `${renderQ(value).exact} - (${renderQ(previous.value).exact})`,
-            plan.unit
+    if (config.chart === 'rank_change') {
+      const seriesBy = config.seriesBy!
+      requireData(seriesBy && seriesBy !== plan.groupBy && seriesBy in headers)
+      column('value', headers[plan.measure] || '记录数 / Count', plan.unit)
+      column('rank', '排名 / Rank')
+      const points: StudyChartPoint[] = []
+      const previousBySeries = new Map<string, string>()
+      for (const [period, items] of periods) {
+        const ranked = [...group(items, (row) => row.fields[seriesBy] || blank)]
+          .map(([series, members]) => ({ series, members, amount: aggregate(members)! }))
+          .sort((a, b) => cmp(b.amount, a.amount) || a.series.localeCompare(b.series, 'en'))
+        let rank = 1
+        ranked.forEach(({ series, members, amount }, index) => {
+          if (index && cmp(amount, ranked[index - 1].amount)) rank = index + 1
+          const valueId = fact(period + ' · ' + series, amount, members, plan.operation, plan.unit)
+          const rankId = fact(
+            period + ' · ' + series + ' · 排名 / Rank',
+            q(rank),
+            items,
+            '1 + count(period series with a strictly greater aggregate)'
           )
-          const percentage = over(times(delta, q(100)), previous.value)
-          if (percentage)
-            cells.change = fact(
-              `${period} · 变化率`,
-              percentage,
+          result.rows.push({ label: period, series, values: { value: valueId, rank: rankId } })
+          const previous = previousBySeries.get(series)
+          points.push({
+            label: period,
+            series,
+            time: new Date(periodTime(period)).toISOString().slice(0, 10),
+            valueId,
+            rankId,
+            breakBefore: !!previous && nextTime(previous) !== periodTime(period)
+          })
+          previousBySeries.set(series, period)
+        })
+      }
+      const fits = periods.length <= 24 && previousBySeries.size <= 12
+      const note = fits
+        ? localized(
+            '同值并列，下一名跳过已占名次（1、1、3）。缺期断线。',
+            'Ties share a rank and skip occupied positions (1, 1, 3). Missing periods break the line.'
+          )
+        : localized(
+            '明细超出排名图的容量（24 个期间、12 个对象），请查看完整排名表。',
+            'This view exceeds 24 periods or 12 series. See the full rankings in the table.'
+          )
+      check('rank-chart', fits ? 'pass' : 'unknown', note.zh, note.en)
+      chart('rank_change', fits ? points : [], note, { rankTies: 'competition' })
+    } else {
+      column('value', headers[plan.measure] || '记录数 / Count', plan.unit)
+      column('difference', '变化量 / Difference', plan.unit)
+      column('change', '变化率 / Change', '%')
+      const points: StudyChartPoint[] = []
+      let previous: { period: string; value: Q; items: StudyInputRow[] } | undefined
+      let gaps = 0
+      for (const [period, items] of periods) {
+        const value = aggregate(items)!
+        const id = fact(
+          period,
+          value,
+          items,
+          `${plan.operation}(${plan.measure || 'rows'})`,
+          plan.unit
+        )
+        const cells: Record<string, string> = { value: id }
+        if (previous) {
+          if (nextTime(previous.period) !== periodTime(period)) gaps++
+          else {
+            const delta = minus(value, previous.value)
+            cells.difference = fact(
+              `${period} · 变化量`,
+              delta,
               [...items, ...previous.items],
-              `(${renderQ(value).exact} - (${renderQ(previous.value).exact})) / (${renderQ(previous.value).exact}) × 100`,
-              '%'
+              `${renderQ(value).exact} - (${renderQ(previous.value).exact})`,
+              plan.unit
             )
-          else
-            check(
-              `zero-${period}`,
-              'unknown',
-              `${period} 的基期为零，变化率未定义。`,
-              `The baseline for ${period} is zero; percentage change is undefined.`
-            )
-          if (previous.value.n < 0n)
-            check(
-              `negative-${period}`,
-              'unknown',
-              `${period} 的基期为负，变化率需结合差额解释。`,
-              `The baseline for ${period} is negative; interpret percentage change with the absolute difference.`
-            )
+            const percentage = over(times(delta, q(100)), previous.value)
+            if (percentage)
+              cells.change = fact(
+                `${period} · 变化率`,
+                percentage,
+                [...items, ...previous.items],
+                `(${renderQ(value).exact} - (${renderQ(previous.value).exact})) / (${renderQ(previous.value).exact}) × 100`,
+                '%'
+              )
+            else
+              check(
+                `zero-${period}`,
+                'unknown',
+                `${period} 的基期为零，变化率未定义。`,
+                `The baseline for ${period} is zero; percentage change is undefined.`
+              )
+            if (previous.value.n < 0n)
+              check(
+                `negative-${period}`,
+                'unknown',
+                `${period} 的基期为负，变化率需结合差额解释。`,
+                `The baseline for ${period} is negative; interpret percentage change with the absolute difference.`
+              )
+          }
+        }
+        result.rows.push({ label: period, values: cells })
+        points.push({
+          label: period,
+          valueId: id,
+          time: new Date(periodTime(period)).toISOString().slice(0, 10),
+          breakBefore: !!previous && nextTime(previous.period) !== periodTime(period)
+        })
+        previous = { period, value, items }
+      }
+      check(
+        'period-gaps',
+        gaps ? 'unknown' : 'pass',
+        `发现 ${gaps} 处缺期；不连作相邻比较，也不补零。`,
+        `Found ${gaps} period gaps; no adjacent comparison or zero imputation across gaps.`
+      )
+      check(
+        'period-closed',
+        config.windowComplete ? 'pass' : 'unknown',
+        config.windowComplete
+          ? '调用方已声明所选期间完整；该声明保存在计划中。'
+          : '期间完整/结账口径未声明，结果仅比较已记录数据。',
+        config.windowComplete
+          ? 'The caller declares complete periods; this declaration is retained.'
+          : 'Closed/complete periods have not been declared. Only recorded values are compared.'
+      )
+      check(
+        'seasonality',
+        'unknown',
+        '本次输出期间序列与相邻变化，不作季节性或因果判断。',
+        'Outputs periods and adjacent changes without seasonality or causal claims.'
+      )
+      chart('line', points, undefined, {
+        xLabel: headers[plan.groupBy],
+        note: localized(
+          '真实期间按时间间距绘制，缺期处断线，不补零。',
+          'Periods use actual time spacing; gaps break the line without zero imputation.'
+        )
+      })
+      chart('bar', points)
+    }
+  } else if (config.method === 'structure-analysis' && config.chart === 'sankey') {
+    const target = config.seriesBy!
+    requireData(
+      plan.groupBy &&
+        target &&
+        target !== plan.groupBy &&
+        target in headers &&
+        !config.rules &&
+        ['sum', 'count'].includes(plan.operation)
+    )
+    result.requirements = localized(
+      '指定同一网络中的来源、去向和流量。同名节点视为同一个对象。',
+      'Specify source, destination and flow in one network. Identical labels identify one node.'
+    )
+    result.limits = localized(
+      '零流保留在表中。缺点、缺量、负值或循环时保留完整明细。',
+      'Zero flows remain in the table. Missing endpoints or amounts, negative weights and cycles keep the full details available.'
+    )
+    column('amount', headers[plan.measure] || '流量 / Flow', plan.unit)
+    column('records', '记录数 / Records')
+    const grouped = new Map<
+      string,
+      { sourceId: string; targetId: string; members: StudyInputRow[] }
+    >()
+    let invalidEndpoints = 0
+    let invalidAmounts = 0
+    let negative = 0
+    for (const row of rows) {
+      const sourceId = row.fields[plan.groupBy]?.trim() ?? ''
+      const targetId = row.fields[target]?.trim() ?? ''
+      if (!sourceId || !targetId) invalidEndpoints++
+      if (plan.operation !== 'count') {
+        if (row.numbers[plan.measure] == null) invalidAmounts++
+        else if (num(row).n < 0n) negative++
+      }
+      const key = JSON.stringify([sourceId, targetId])
+      const entry = grouped.get(key) ?? { sourceId, targetId, members: [] }
+      entry.members.push(row)
+      grouped.set(key, entry)
+    }
+    result.missingRows = rows.filter(
+      (row) =>
+        !row.fields[plan.groupBy]?.trim() ||
+        !row.fields[target]?.trim() ||
+        (plan.operation !== 'count' && row.numbers[plan.measure] == null)
+    ).length
+    const links: NonNullable<StudyChart['flow']>['links'] = []
+    const nodeIds = new Set<string>()
+    for (const { sourceId, targetId, members } of grouped.values()) {
+      const label = sourceId || blank
+      const series = targetId || blank
+      const edge = label + ' → ' + series
+      const cells = {
+        records: fact(edge + ' · 记录数 / Records', q(members.length), members)
+      } as Record<string, string>
+      const amount =
+        plan.operation === 'count' || members.every((row) => row.numbers[plan.measure] != null)
+          ? aggregate(members)
+          : null
+      if (amount) {
+        cells.amount = fact(edge, amount, members, plan.operation, plan.unit)
+        if (amount.n > 0n && sourceId && targetId) {
+          links.push({ sourceId, targetId, valueId: cells.amount })
+          nodeIds.add(sourceId)
+          nodeIds.add(targetId)
         }
       }
-      result.rows.push({ label: period, values: cells })
-      points.push({
-        label: period,
-        valueId: id,
-        time: new Date(periodTime(period)).toISOString().slice(0, 10),
-        breakBefore: !!previous && nextTime(previous.period) !== periodTime(period)
-      })
-      previous = { period, value, items }
+      result.rows.push({ label, series, values: cells })
     }
-    check(
-      'period-gaps',
-      gaps ? 'unknown' : 'pass',
-      `发现 ${gaps} 处缺期；不连作相邻比较，也不补零。`,
-      `Found ${gaps} period gaps; no adjacent comparison or zero imputation across gaps.`
-    )
-    check(
-      'period-closed',
-      config.windowComplete ? 'pass' : 'unknown',
-      config.windowComplete
-        ? '调用方已声明所选期间完整；该声明保存在计划中。'
-        : '期间完整/结账口径未声明，结果仅比较已记录数据。',
-      config.windowComplete
-        ? 'The caller declares complete periods; this declaration is retained.'
-        : 'Closed/complete periods have not been declared. Only recorded values are compared.'
-    )
-    check(
-      'seasonality',
-      'unknown',
-      '本次输出期间序列与相邻变化，不作季节性或因果判断。',
-      'Outputs periods and adjacent changes without seasonality or causal claims.'
-    )
-    chart('line', points, undefined, {
-      xLabel: headers[plan.groupBy],
-      note: localized(
-        '真实期间按时间间距绘制，缺期处断线，不补零。',
-        'Periods use actual time spacing; gaps break the line without zero imputation.'
+    const nodes = [...nodeIds].map((id) => ({ id, label: id }))
+    let reason: ReturnType<typeof localized> | undefined
+    if (invalidEndpoints || invalidAmounts || negative)
+      reason = localized(
+        `${invalidEndpoints} 条记录缺少来源或去向，${invalidAmounts} 条缺少有效流量，${negative} 条为负流量。请查看下表。`,
+        `${invalidEndpoints} records lack an endpoint, ${invalidAmounts} lack a valid amount and ${negative} have negative flow. See the table.`
       )
-    })
-    chart('bar', points)
+    else if (!links.length)
+      reason = localized('没有正流量。请查看下表。', 'There is no positive flow. See the table.')
+    else if (nodes.length > 32 || links.length > 64)
+      reason = localized(
+        '超出桑基图的容量（32 个节点、64 条流向）。请查看下表。',
+        'This view exceeds 32 nodes or 64 links. See the table.'
+      )
+    else if (!hasAcyclicStudyFlow(nodes, links))
+      reason = localized(
+        '流向包含环或自环。请查看下表。',
+        'The flow contains a cycle or self-loop. See the table.'
+      )
+    const note =
+      reason ??
+      localized(
+        '流向线宽表示正流量。点击流向可查看原值与依据。',
+        'Link width represents positive flow. Select a link for the exact amount and evidence.'
+      )
+    check('sankey-chart', reason ? 'fail' : 'pass', note.zh, note.en)
+    chart('sankey', [], note, reason ? {} : { flow: { nodes, links } })
   } else if (
     ['structure-analysis', 'label-analysis', 'mece-decomposition'].includes(config.method)
   ) {
@@ -950,6 +1095,55 @@ export function calculateStudy(context: StudyContext): AnalysisRun {
         'Confounders, lag and independence were not tested. Results describe sample association, not causation, significance or prediction.'
       )
     }
+  } else if (config.method === 'metric-decomposition' && config.chart === 'gauge') {
+    const target = config.secondMeasure!
+    requireData(plan.operation === 'sum' && target && target !== plan.measure)
+    const included = valid([plan.measure, target])
+    requireData(included.length)
+    result.requirements = localized(
+      '实际和目标使用相同单位，在相同范围内分别汇总，再计算达成率。',
+      'Actual and target use the same unit. Sum paired records in the same scope before calculating attainment.'
+    )
+    result.limits = localized(
+      '缺少任一数值的记录计入缺失。零目标或负目标时达成率未定义。',
+      'Rows missing either input are counted as missing. Zero or negative targets leave attainment undefined.'
+    )
+    const actual = total(included.map((row) => num(row)))
+    const targetValue = total(included.map((row) => num(row, target)))
+    const actualId = fact('实际 / Actual', actual, included, 'sum(' + plan.measure + ')', plan.unit)
+    const targetId = fact('目标 / Target', targetValue, included, 'sum(' + target + ')', plan.unit)
+    const rate = targetValue.n > 0n ? over(times(actual, q(100)), targetValue) : null
+    const cells = { actual: actualId, target: targetId } as Record<string, string>
+    if (rate)
+      cells.rate = fact(
+        '达成率 / Attainment',
+        rate,
+        included,
+        renderQ(actual).exact + ' / ' + renderQ(targetValue).exact + ' × 100',
+        '%'
+      )
+    column('actual', '实际 / Actual', plan.unit)
+    column('target', '目标 / Target', plan.unit)
+    column('rate', '达成率 / Attainment', '%')
+    result.rows.push({ label: headers[plan.measure], values: cells })
+    const note = rate
+      ? localized(
+          '达成率为实际 ÷ 目标。指针按 0% 至 100% 刻度显示，精确值见标签和明细。',
+          'Attainment equals actual ÷ target. The pointer stays within the 0% to 100% scale. See the label and table for exact values.'
+        )
+      : localized(
+          '目标为零或负数，达成率未定义。实际和目标仍可核对。',
+          'The target is zero or negative. Attainment is undefined. Actual and target are available for inspection.'
+        )
+    check('gauge-target', rate ? 'pass' : 'unknown', note.zh, note.en)
+    chart('gauge', [], note, {
+      gauge: {
+        actualId,
+        targetId,
+        ...(cells.rate ? { rateId: cells.rate } : {}),
+        ticks: [0, 25, 50, 75, 100]
+      }
+    })
   } else if (config.method === 'metric-decomposition') {
     requireData(config.factors && config.identity && config.ruleBasis)
     requireData(

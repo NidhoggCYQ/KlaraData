@@ -3,13 +3,13 @@
     <div
       data-testid="settings-page"
       class="w-full h-screen flex flex-col"
-      :class="isWinMacOS ? '' : 'bg-background'"
+      :class="isMacOS ? '' : 'bg-background'"
     >
       <div
         class="w-full h-9 window-drag-region shrink-0 justify-end flex flex-row relative border border-b-0 border-window-inner-border box-border rounded-t-[10px]"
         :class="[
           isMacOS ? '' : 'rounded-t-none',
-          isMacOS ? 'bg-window-background' : 'bg-window-background/10'
+          isMacOS ? 'bg-window-background' : 'bg-background'
         ]"
       >
         <div class="absolute bottom-0 left-0 w-full h-[1px] bg-border z-10"></div>
@@ -29,7 +29,7 @@
         ></div>
         <div
           data-testid="settings-navigation"
-          class="w-60 h-full border-r border-border shrink-0 overflow-y-auto bg-muted/10"
+          class="w-56 h-full border-r border-border/70 shrink-0 overflow-y-auto bg-[var(--workbench-sidebar-bg)]"
         >
           <div class="flex flex-col gap-4 p-3">
             <div v-for="group in settingGroups" :key="group.key" class="flex flex-col gap-1">
@@ -180,7 +180,7 @@ const toasterTheme = computed(() =>
 )
 
 // Detect platform to apply proper styling
-const { isMacOS, isWinMacOS } = useDeviceVersion()
+const { isMacOS } = useDeviceVersion()
 const { t, locale } = useI18n()
 const router = useRouter()
 const route = useRoute()

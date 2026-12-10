@@ -28,6 +28,7 @@ export default defineConfig({
         test: {
           name: 'renderer',
           environment: 'jsdom',
+          server: { deps: { inline: ['vue-sonner'] } },
           include: ['test/renderer/**/*.{test,spec}.{js,ts}'],
           setupFiles: ['./test/setup.renderer.ts'],
           globals: true,

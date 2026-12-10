@@ -25,6 +25,9 @@ export const ANALYSIS_CHARTS = [
   'histogram',
   'boxplot',
   'heatmap',
+  'rank_change',
+  'sankey',
+  'gauge',
   'table'
 ] as const
 export const ChartKindSchema = z.enum(ANALYSIS_CHARTS)
@@ -99,6 +102,7 @@ export const StudyChartPointSchema = z.object({
   startId: z.string().optional(),
   endId: z.string().optional(),
   role: z.enum(['change', 'total']).optional(),
+  rankId: z.string().optional(),
   outlierIds: z.array(z.string()).optional(),
   time: z.string().optional(),
   breakBefore: z.boolean().optional()
@@ -111,10 +115,82 @@ export const StudyChartSchema = z.object({
   unit: z.string(),
   xThresholdId: z.string().optional(),
   yThresholdId: z.string().optional(),
+  seriesRoles: z.record(z.string(), z.enum(['actual', 'target', 'reference'])).optional(),
+  rankTies: z.literal('competition').optional(),
+  flow: z
+    .object({
+      nodes: z
+        .array(z.object({ id: z.string().min(1), label: z.string() }))
+        .min(2)
+        .max(32),
+      links: z
+        .array(z.object({ sourceId: z.string(), targetId: z.string(), valueId: z.string() }))
+        .min(1)
+        .max(64)
+    })
+    .optional(),
+  gauge: z
+    .object({
+      actualId: z.string(),
+      targetId: z.string(),
+      rateId: z.string().optional(),
+      ticks: z.tuple([z.literal(0), z.literal(25), z.literal(50), z.literal(75), z.literal(100)])
+    })
+    .optional(),
   note: LocalizedAnalysisTextSchema
 })
 export type StudyChart = z.infer<typeof StudyChartSchema>
 export type StudyChartPoint = z.infer<typeof StudyChartPointSchema>
+
+export function studyChartValueIds(chart: StudyChart) {
+  return [
+    chart.xThresholdId,
+    chart.yThresholdId,
+    chart.gauge?.actualId,
+    chart.gauge?.targetId,
+    chart.gauge?.rateId,
+    ...(chart.flow?.links.map(({ valueId }) => valueId) ?? []),
+    ...chart.points.flatMap((point) => [
+      point.valueId,
+      point.xId,
+      point.yId,
+      point.sizeId,
+      point.lowerId,
+      point.q1Id,
+      point.medianId,
+      point.q3Id,
+      point.upperId,
+      point.startId,
+      point.endId,
+      point.rankId,
+      ...(point.outlierIds ?? [])
+    ])
+  ].filter((id): id is string => !!id)
+}
+
+export function hasAcyclicStudyFlow(
+  nodes: readonly { id: string }[],
+  links: readonly { sourceId: string; targetId: string }[]
+) {
+  const outgoing = new Map(nodes.map(({ id }) => [id, [] as string[]]))
+  if (outgoing.size !== nodes.length) return false
+  const incoming = new Map(nodes.map(({ id }) => [id, 0]))
+  for (const { sourceId, targetId } of links) {
+    if (!outgoing.has(sourceId) || !incoming.has(targetId)) return false
+    outgoing.get(sourceId)!.push(targetId)
+    incoming.set(targetId, incoming.get(targetId)! + 1)
+  }
+  const ready = [...incoming].filter(([, count]) => !count).map(([id]) => id)
+  for (let index = 0; index < ready.length; index++) {
+    for (const targetId of outgoing.get(ready[index])!) {
+      const remaining = incoming.get(targetId)! - 1
+      incoming.set(targetId, remaining)
+      if (!remaining) ready.push(targetId)
+    }
+  }
+  return ready.length === nodes.length
+}
+
 export const StudyResultSchema = z.object({
   version: z.literal('methods/1'),
   method: z.enum(ANALYSIS_METHODS),

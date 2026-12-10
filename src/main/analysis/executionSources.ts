@@ -1,4 +1,8 @@
-import type { AnalysisSource, AnalysisTask } from '@shared/analysis'
+import {
+  isSameAnalysisSourceVersion,
+  type AnalysisSource,
+  type AnalysisTask
+} from '@shared/analysis'
 import { AnalysisError } from './errors'
 import { assertFileFingerprint } from './sourceVersion'
 
@@ -7,11 +11,18 @@ import { assertFileFingerprint } from './sourceVersion'
 export async function assertAnalysisSource(
   task: AnalysisTask,
   source: AnalysisSource,
-  ancestors = new Set<string>()
+  ancestors = new Set<string>(),
+  signal?: AbortSignal
 ): Promise<void> {
-  if (ancestors.has(source.id) || ancestors.size >= 16) throw new AnalysisError('SOURCE_CHANGED')
+  const bound = task.sources.find((candidate) => candidate.id === source.id)
+  if (
+    !isSameAnalysisSourceVersion(bound, source) ||
+    ancestors.has(source.id) ||
+    ancestors.size >= 16
+  )
+    throw new AnalysisError('SOURCE_CHANGED')
   const next = new Set(ancestors).add(source.id)
-  await assertFileFingerprint(source)
+  await assertFileFingerprint(bound, signal)
   const executions = [
     source.origin?.fileExecution,
     ...(source.origin?.parents ?? []).map((p) => p.fileExecution)
@@ -20,6 +31,6 @@ export async function assertAnalysisSource(
     for (const input of execution.inputs) {
       const current = task.sources.find((s) => s.id === input.sourceId && s.sha256 === input.sha256)
       if (!current) throw new AnalysisError('SOURCE_CHANGED')
-      await assertAnalysisSource(task, current, next)
+      await assertAnalysisSource(task, current, next, signal)
     }
 }

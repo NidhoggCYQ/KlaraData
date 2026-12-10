@@ -59,6 +59,11 @@ import {
   SKILL_LIST_QUERY_MAX_BYTES
 } from '../../skill/routingCatalog'
 import { SkillExecutionService } from '../../skill/skillExecutionService'
+import {
+  captureWorkspaceSkillInstall,
+  isWorkspaceSkillInstall,
+  registerWorkspaceSkillInstall
+} from '../../skill/sessionSkillInstall'
 import { parseQuestionToolInput, questionToolSchema, QUESTION_TOOL_NAME } from './questionTool'
 import {
   ChatSettingsToolHandler,
@@ -357,7 +362,7 @@ export class AgentToolManager {
         .enum(['table', 'log'])
         .optional()
         .describe(
-          'Use table for captured analysis results, log for non-tabular commands. Table mode requires fileInputs and remains attached/cancellable. Write complete UTF-8 JSON tables to PBI_RESULT_PATH; stdout is only logs.'
+          'Use table for captured analysis results, log for non-tabular commands. Table mode requires fileInputs. Use background=true for a long job inside the task working directory. Write complete UTF-8 JSON tables to PBI_RESULT_PATH; stdout is only logs.'
         ),
       command: z.string().min(1).describe('The shell command to execute'),
       stdin: z
@@ -1223,7 +1228,7 @@ export class AgentToolManager {
         function: {
           name: 'exec',
           description:
-            'Execute a shell command under existing command permissions. For Excel analysis load the xlsx skill when available, then set fileInputs and fileOutput="table", read actual files from PBI_INPUTS_PATH and write complete JSON tables to PBI_RESULT_PATH. Check tableDelivery before using results; logs are not complete tables, and recorded output is not business verification. Table mode stays attached and cancellable, forbids background/yieldMs/Programmatic stdin, and never automatically reruns failed commands. Other commands may background and return a process session ID as before.',
+            'Execute a shell command under existing command permissions. For Excel analysis load the xlsx skill when available, then set fileInputs and fileOutput="table", read actual files from PBI_INPUTS_PATH and write complete JSON tables to PBI_RESULT_PATH. Check tableDelivery before using results; logs are not complete tables, and recorded output is not business verification. Table mode can run in the background inside the task working directory. A background exec returns a persistent analysis execution ID and a process session ID; check analysis_file_execution_read for registered results. Table mode forbids yieldMs and Programmatic stdin, and never automatically reruns failed commands. Other commands may background and return a process session ID as before.',
           parameters: {
             ...execParameters,
             properties: execProviderProperties
@@ -1546,6 +1551,25 @@ export class AgentToolManager {
           execArgs.fileOutput === 'table' ||
           (execArgs.fileOutput !== 'log' && !!execArgs.fileInputs?.length)
         const fileExecution = this.dependencies.analysis?.fileExecution
+        const backgroundCapture = captureTables && execArgs.background === true
+        const skillInstall =
+          conversationId &&
+          dynamicWorkdir &&
+          options.oneShotCommandGrantId &&
+          !captureTables &&
+          !isProgrammaticInvocation &&
+          !execArgs.background &&
+          execArgs.yieldMs === undefined &&
+          isWorkspaceSkillInstall(execArgs.command)
+            ? await captureWorkspaceSkillInstall(
+                dynamicWorkdir,
+                bashHandler.resolveWorkingDirectory(
+                  execArgs.cwd,
+                  options.commandShell,
+                  allowExternalFileAccess
+                )
+              )
+            : null
         let preparation: FileExecutionPreparation | undefined
         if (captureTables) {
           if (
@@ -1554,13 +1578,13 @@ export class AgentToolManager {
             !options.messageId ||
             !options.toolCallId ||
             !execArgs.fileInputs?.length ||
-            execArgs.background ||
+            (backgroundCapture && !fileExecution.backgroundStarted) ||
             execArgs.yieldMs !== undefined ||
             isProgrammaticInvocation ||
             execArgs.stdin !== undefined
           )
             throw new Error(
-              'Table analysis requires registered fileInputs, an owning task, and an attached exec without background, yieldMs or Programmatic stdin.'
+              'Table analysis requires registered fileInputs and an owning task. Background table execution requires a task working directory. Do not set yieldMs or Programmatic stdin.'
             )
           preparation = await fileExecution.prepare(
             {
@@ -1574,7 +1598,8 @@ export class AgentToolManager {
                 allowExternalFileAccess
               ),
               inputs: execArgs.fileInputs,
-              activeSkillNames: options.activeSkillNames ?? []
+              activeSkillNames: options.activeSkillNames ?? [],
+              ...(backgroundCapture ? { background: true } : {})
             },
             options.signal
           )
@@ -1594,7 +1619,7 @@ export class AgentToolManager {
           commandResult = await bashHandler.executeCommand(
             {
               command: execArgs.command,
-              timeout: execArgs.timeoutMs,
+              timeout: execArgs.timeoutMs ?? (backgroundCapture ? 300000 : undefined),
               description: execArgs.description ?? 'Execute command',
               cwd: execArgs.cwd,
               background: execArgs.background,
@@ -1607,12 +1632,14 @@ export class AgentToolManager {
               stdin: execArgs.stdin,
               programmatic: isProgrammaticInvocation,
               signal: isProgrammaticInvocation || captureTables ? options.signal : undefined,
-              awaitCompletion: captureTables,
+              awaitCompletion: captureTables && !backgroundCapture,
               env: preparation?.env,
               maxTimeoutMs: isProgrammaticInvocation
                 ? options.programmaticToolCapability?.quotas.maxDurationMs
                 : captureTables
-                  ? 120000
+                  ? backgroundCapture
+                    ? 600000
+                    : 120000
                   : undefined,
               allowExternalCwd: allowExternalFileAccess,
               outputPreviewChars: outputLimits.commandOutputInlineChars,
@@ -1621,7 +1648,15 @@ export class AgentToolManager {
                   ...normalized,
                   ...(captureTables ? { fileInputs: execArgs.fileInputs, fileOutput: 'table' } : {})
                 })
-                if (preparation) fileExecution!.started(conversationId!, preparation.id)
+                if (preparation) {
+                  if (backgroundCapture)
+                    fileExecution!.started(
+                      conversationId!,
+                      preparation.id,
+                      typeof normalized.cwd === 'string' ? normalized.cwd : undefined
+                    )
+                  else fileExecution!.started(conversationId!, preparation.id)
+                }
                 return armed
               }
             }
@@ -1635,6 +1670,17 @@ export class AgentToolManager {
               options.signal?.aborted ? 'cancelled' : 'launch_failed'
             )
           throw error
+        }
+        if (preparation && backgroundCapture) {
+          if (typeof commandResult.output === 'string') {
+            fileExecution!.failed(conversationId!, preparation.id, 'launch_failed')
+            throw new Error('Background table execution did not return a process session.')
+          }
+          const { sessionId: processSessionId } = commandResult.output
+          fileExecution!.backgroundStarted!(conversationId!, preparation.id, processSessionId)
+          const job = { executionId: preparation.id, processSessionId, state: 'running' }
+          const content = JSON.stringify(job)
+          return { content, rawData: { content, toolResult: { analysisFileJob: job } } }
         }
         if (preparation) {
           const tableDelivery = await fileExecution!.finish(
@@ -1657,10 +1703,31 @@ export class AgentToolManager {
             }
           }
         }
-        const content =
+        let content =
           typeof commandResult.output === 'string'
             ? commandResult.output
             : JSON.stringify(commandResult.output)
+        if (
+          skillInstall &&
+          commandResult.exitCode === 0 &&
+          !commandResult.timedOut &&
+          !options.signal?.aborted
+        ) {
+          try {
+            const registration = await registerWorkspaceSkillInstall(
+              conversationId!,
+              skillInstall,
+              this.getSkillService(),
+              options.signal
+            )
+            if (registration.installed.length || registration.skipped.length)
+              content += '\n' + JSON.stringify({ sessionSkills: registration })
+          } catch (error) {
+            logger.warn('[Skills] Could not register completed workspace installation', { error })
+            content +=
+              '\nSkill registration did not complete. Open the Skills settings to check the installed package.'
+          }
+        }
         return {
           content,
           rawData: {

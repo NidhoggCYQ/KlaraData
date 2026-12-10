@@ -366,6 +366,38 @@ export const configSetCustomProxyUrlRoute = defineRouteContract({
   })
 })
 
+export const LoggingDiagnosticsFileSchema = z.object({
+  name: z.enum(['main.jsonl', 'main.old.jsonl']),
+  exists: z.boolean(),
+  bytes: z.number().int().nonnegative(),
+  lineCount: z.number().int().nonnegative(),
+  validRecordCount: z.number().int().nonnegative(),
+  invalidLineCount: z.number().int().nonnegative(),
+  sensitivePatternHits: z.number().int().nonnegative(),
+  truncated: z.boolean()
+})
+
+export const LoggingDiagnosticsSchema = z.object({
+  loggingEnabled: z.boolean(),
+  privacyModeEnabled: z.boolean(),
+  userDataDir: z.string().min(1),
+  logsDir: z.string().min(1),
+  logsDirExists: z.boolean(),
+  isolatedProfile: z.boolean(),
+  redactionPolicy: z.literal('strict-allowlist-v1'),
+  auditStatus: z.enum(['clean', 'empty', 'attention']),
+  files: z.array(LoggingDiagnosticsFileSchema),
+  checkedAt: TimestampMsSchema
+})
+
+export const configGetLoggingDiagnosticsRoute = defineRouteContract({
+  name: 'config.getLoggingDiagnostics',
+  input: z.object({}).default({}),
+  output: z.object({
+    diagnostics: LoggingDiagnosticsSchema
+  })
+})
+
 export const configOpenLoggingFolderRoute = defineRouteContract({
   name: 'config.openLoggingFolder',
   input: z.object({}).default({}),
@@ -1029,3 +1061,5 @@ export type ConfigEntryKey = z.infer<typeof ConfigEntryKeySchema>
 export type ConfigEntryValues = z.infer<typeof ConfigEntryValuesSchema>
 export type ConfigEntryChange = z.infer<typeof ConfigEntryChangeSchema>
 export type ProviderHealthEntry = z.infer<typeof ProviderHealthEntrySchema>
+export type LoggingDiagnostics = z.infer<typeof LoggingDiagnosticsSchema>
+export type LoggingDiagnosticsFile = z.infer<typeof LoggingDiagnosticsFileSchema>

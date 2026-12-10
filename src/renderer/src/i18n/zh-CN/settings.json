@@ -100,6 +100,27 @@
     "defaultModel": {
       "title": "默认模型",
       "chatModel": "默认聊天模型"
+    },
+    "loggingAudit": {
+      "title": "本机隔离目录与隐私日志核查",
+      "policyDescription": "主进程 JSONL 日志采用严格白名单结构（v1），自动过滤自由文本，请求预览自动遮盖认证头与 API Key。",
+      "refresh": "重新核查",
+      "loadError": "无法读取本机日志与目录核查信息。",
+      "profileIsolation": "目录隔离状态",
+      "isolatedOk": "已隔离于当前应用配置目录",
+      "isolatedAttention": "目录边界异常，请检查本机日志路径",
+      "privacyMode": "隐私模式",
+      "enabled": "已开启",
+      "disabled": "未开启",
+      "userDataDir": "本机配置目录",
+      "logsDir": "本机日志目录",
+      "fileMissing": "尚未生成",
+      "fileSummary": "{size} · 合法 {valid} 条 · 异常 {invalid} 行 · 敏感特征 {sensitive} 处",
+      "status": {
+        "clean": "核查通过",
+        "empty": "暂无日志",
+        "attention": "需关注"
+      }
     }
   },
   "ocr": {
@@ -942,7 +963,35 @@
         "outputTokens": "过滤后输出"
       }
     },
-    "unavailable": "暂无"
+    "unavailable": "暂无",
+    "analysisChecks": {
+      "title": "任务核查运行统计",
+      "description": "汇总当前配置下各分析任务的定时与手动核查记录，按任务独立追踪结果。",
+      "scheduledBadge": "已启用 {count} 项定时",
+      "activeBadge": "{count} 项运行中",
+      "empty": "当前配置下暂无任务核查计划或运行记录。可在分析任务的「任务文件」中设置每日核查或执行立即核查。",
+      "loadError": "加载任务核查统计失败，请刷新后重试。",
+      "taskCounts": "共 {total} 次 · 通过 {completed} 次 · 异常 {failed} 次 · 取消 {cancelled} 次",
+      "lastRunAt": "最近运行 {time}",
+      "neverRun": "尚未运行",
+      "historyTitle": "运行记录 · {task}",
+      "historyEmpty": "该任务暂无核查运行记录。",
+      "summary": {
+        "totalRuns": "核查总次数",
+        "completedRuns": "核查通过",
+        "failedRuns": "需要处理",
+        "cancelledRuns": "已取消"
+      },
+      "schedule": {
+        "enabled": "每日 {time}",
+        "paused": "已暂停（{time}）",
+        "manualOnly": "仅手动"
+      },
+      "actions": {
+        "viewHistory": "查看记录",
+        "hideHistory": "收起记录"
+      }
+    }
   },
   "modelConfigItem": {
     "chatFallbackWarning": "弱 Agent 能力：仅支持 legacy fallback 工具调用",
@@ -2028,7 +2077,8 @@
       "cache": "缓存",
       "subscriptions": "订阅",
       "auth": "授权",
-      "copy": "复制诊断"
+      "copy": "复制诊断",
+      "lastError": "最近错误"
     }
   },
   "cronJobs": {
@@ -3041,7 +3091,9 @@
     "agentScopeUnsupported": "Agent 级扩展配置仅支持 DeepChat Agent。",
     "scopeGlobalPlugins": "当前页为应用全局：官方插件的安装、启用与进程对所有 DeepChat Agent 共享。",
     "scopeCurrentAgent": "当前页为 Agent 策略：仅影响「{agent}」可用的 Skills / MCP，不会影响全局插件的安装、启用状态或进程状态。",
-    "currentAgentFallback": "当前 Agent"
+    "currentAgentFallback": "当前 Agent",
+    "backToWorkbench": "返回分析工作台",
+    "openSettingsSecurity": "凭据与权限设置"
   },
   "controlCenter": {
     "groups": {

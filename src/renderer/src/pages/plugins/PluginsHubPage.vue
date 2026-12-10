@@ -1,34 +1,80 @@
 <template>
   <div data-testid="plugins-hub-page" class="flex h-full min-h-0 w-full flex-col bg-background">
-    <div class="shrink-0 border-b border-border/70 px-5 py-3">
-      <div class="flex min-w-0 items-center justify-between gap-3">
-        <nav class="flex min-w-0 items-center gap-1" :aria-label="t('routes.plugins')">
+    <!-- Top bar matching SemaPath 1:1 -->
+    <header
+      class="flex h-11 shrink-0 items-center justify-between border-b border-border/70 px-5 window-drag-region"
+    >
+      <span class="text-sm font-medium text-foreground">
+        {{ t('analysis.extensions.title') }}
+      </span>
+      <div class="window-no-drag-region flex items-center gap-2">
+        <RouterLink
+          :to="{ name: 'analysis' }"
+          data-testid="plugins-back-to-analysis"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Icon icon="lucide:chart-no-axes-combined" class="size-3.5" />
+          <span>{{ t('settings.pluginsHub.backToWorkbench') }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          @click="handleNewTask"
+        >
+          <Icon icon="lucide:plus" class="size-3.5" />
+          <span>{{ t('analysis.newTask') }}</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Header & 4-tab underline navigation -->
+    <div class="shrink-0 px-8 pt-6">
+      <h1 class="text-[22px] font-semibold tracking-tight text-foreground">
+        {{ t('analysis.extensions.title') }}
+      </h1>
+      <p class="mt-1.5 text-xs text-muted-foreground">
+        {{ t('analysis.extensions.subtitle') }}
+      </p>
+
+      <div class="mt-5 border-b border-border/70">
+        <nav class="flex min-w-0 items-center gap-1" :aria-label="t('analysis.extensions.title')">
+          <button
+            type="button"
+            data-testid="plugins-open-settings-security"
+            class="inline-flex h-9 items-center gap-2 border-b-2 border-transparent px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+            @click="openSettingsSurface"
+          >
+            <Icon icon="lucide:sliders-horizontal" class="size-3.5" />
+            <span>{{ t('analysis.extensions.tabTools') }}</span>
+          </button>
+
           <RouterLink
             v-for="tab in tabs"
             :key="tab.name"
             :to="{ name: tab.name }"
-            class="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm transition-colors"
+            class="inline-flex h-9 items-center gap-2 border-b-2 px-3 text-[13px] transition-colors"
             :class="
               activeTab === tab.key
-                ? 'bg-muted text-foreground'
-                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+                ? 'border-foreground font-medium text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             "
           >
-            <Icon :icon="tab.icon" class="size-4" />
+            <Icon :icon="tab.icon" class="size-3.5" />
             <span>{{ t(tab.titleKey) }}</span>
           </RouterLink>
         </nav>
       </div>
+
       <p
         v-if="scopeBannerText"
         data-testid="plugins-hub-scope-banner"
-        class="mt-2 text-xs leading-5 text-muted-foreground"
+        class="mt-2.5 text-xs leading-5 text-muted-foreground"
       >
         {{ scopeBannerText }}
       </p>
     </div>
 
-    <div v-if="!isAcpUnavailable" class="min-h-0 flex-1">
+    <div v-if="!isAcpUnavailable" class="min-h-0 flex-1 overflow-hidden">
       <RouterView />
     </div>
 
@@ -44,9 +90,9 @@
         >
           <Icon icon="lucide:unplug" class="size-6 text-muted-foreground" aria-hidden="true" />
         </div>
-        <h1 class="mt-4 text-xl font-semibold tracking-normal">
+        <h2 class="mt-4 text-xl font-semibold tracking-normal">
           {{ t('settings.pluginsHub.acpUnavailableTitle') }}
-        </h1>
+        </h2>
         <p class="mt-2 text-sm leading-6 text-muted-foreground">
           {{ t('settings.pluginsHub.acpUnavailableDescription') }}
         </p>
@@ -57,33 +103,45 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { useAgentStore } from '@/stores/ui/agent'
+import { useSessionStore } from '@/stores/ui/session'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const agentStore = useAgentStore()
+const sessionStore = useSessionStore()
+
+const openSettingsSurface = () => {
+  void router.push({ name: 'in-app-settings', params: { section: 'acp' } })
+}
+
+const handleNewTask = async () => {
+  await router.push({ name: 'chat' })
+  await sessionStore.startNewConversation({ refresh: true })
+}
 
 const tabs = [
   {
-    key: 'plugins',
-    name: 'plugins',
-    titleKey: 'routes.plugins',
-    icon: 'lucide:puzzle'
-  },
-  {
     key: 'skills',
     name: 'plugins-skills',
-    titleKey: 'routes.plugins-skills',
+    titleKey: 'analysis.extensions.tabSkills',
     icon: 'lucide:wand-sparkles'
   },
   {
     key: 'mcp',
     name: 'plugins-mcp',
-    titleKey: 'routes.settings-mcp',
+    titleKey: 'analysis.extensions.tabMcp',
     icon: 'lucide:server'
+  },
+  {
+    key: 'plugins',
+    name: 'plugins',
+    titleKey: 'analysis.extensions.tabPlugins',
+    icon: 'lucide:puzzle'
   }
 ] as const
 
@@ -120,3 +178,12 @@ const isAcpAgent = computed(() => {
 
 const isAcpUnavailable = computed(() => isAcpAgent.value && activeTab.value === 'mcp')
 </script>
+
+<style scoped>
+.window-drag-region {
+  -webkit-app-region: drag;
+}
+.window-no-drag-region {
+  -webkit-app-region: no-drag;
+}
+</style>

@@ -213,7 +213,7 @@ export class AnalysisInteractionService {
               )
             )
             const tables =
-              target.kind === 'mysql'
+              target.kind === 'mysql' || target.kind === 'postgres'
                 ? (catalog.structure as {
                     name: string
                     columns: { name: string; type: string }[]

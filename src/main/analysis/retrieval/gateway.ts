@@ -29,8 +29,20 @@ export class ConnectedDataGateway implements RetrievalGateway {
     const targets: RetrievalTargets['targets'] = [],
       issues: string[] = []
     try {
-      for (const c of this.sql.list(taskId))
-        targets.push({ id: 'mysql:' + c.id, kind: 'mysql', label: c.name, detail: c.database })
+      for (const c of this.sql.list(taskId)) {
+        const dialect = c.dialect ?? 'mysql'
+        targets.push(
+          dialect === 'postgres'
+            ? {
+                id: 'postgres:' + c.id,
+                kind: 'postgres',
+                label: c.name,
+                detail: c.database,
+                schema: c.schema?.trim() || 'public'
+              }
+            : { id: 'mysql:' + c.id, kind: 'mysql', label: c.name, detail: c.database }
+        )
+      }
     } catch (error) {
       issues.push(error instanceof AnalysisError ? error.code : 'STORAGE_ERROR')
     }
@@ -64,7 +76,7 @@ export class ConnectedDataGateway implements RetrievalGateway {
       chosen = selection.targetIds.map((id) => available.targets.find((t) => t.id === id))
     if (chosen.some((t) => !t) || new Set(selection.targetIds).size !== chosen.length)
       throw new AnalysisError('FETCH_TARGET_CHANGED')
-    if (chosen.filter((t) => t!.kind === 'mysql').length > 3)
+    if (chosen.filter((t) => t!.kind === 'mysql' || t!.kind === 'postgres').length > 3)
       throw new AnalysisError('ANALYSIS_CONTEXT_LIMIT')
     const controller = new AbortController(),
       listeners: (() => void)[] = []
@@ -90,11 +102,20 @@ export class ConnectedDataGateway implements RetrievalGateway {
             kind: target!.kind,
             label: target!.label,
             database: target!.detail,
+            ...(target!.kind === 'postgres' ? { schema: target!.schema ?? 'public' } : {}),
             structure: schema,
             structureSha256: structureHash(schema)
           })
         } catch (error) {
           controller.signal.throwIfAborted()
+          if (
+            target!.kind === 'powerbi' &&
+            error instanceof AnalysisError &&
+            (error.code === 'PBI_MODEL_CHANGED' ||
+              error.code === 'PBI_NOT_FOUND' ||
+              error.code === 'PBI_ACCOUNT_CHANGED')
+          )
+            throw error
           catalogs.push({
             id: target!.id,
             kind: target!.kind,
@@ -127,19 +148,30 @@ export class ConnectedDataGateway implements RetrievalGateway {
           if (!catalog || !raw || catalog.issue || catalog.structure == null)
             throw new AnalysisError('FETCH_QUERY_SCOPE')
           controller.signal.throwIfAborted()
-          if (structureHash(await raw.schema()) !== catalog.structureSha256)
-            throw new AnalysisError('FETCH_TARGET_CHANGED')
+          const current = await raw.schema()
+          controller.signal.throwIfAborted()
+          if (structureHash(current) !== catalog.structureSha256)
+            throw new AnalysisError(
+              catalog.kind === 'powerbi' ? 'PBI_MODEL_CHANGED' : 'FETCH_TARGET_CHANGED'
+            )
           const guarded =
-            catalog.kind === 'mysql'
-              ? automaticSql(query, catalog.database, catalog.structure as SqlStructure)
+            catalog.kind === 'mysql' || catalog.kind === 'postgres'
+              ? automaticSql(
+                  query,
+                  catalog.database,
+                  catalog.structure as SqlStructure,
+                  catalog.kind,
+                  catalog.schema ?? 'public'
+                )
               : automaticDax(query, catalog.structure as PbiSchema)
           const payload = await raw.query(guarded, title)
           controller.signal.throwIfAborted()
-          if (
-            structureHash(payload.origin.powerBi?.schema ?? (await raw.schema())) !==
-            catalog.structureSha256
-          )
-            throw new AnalysisError('FETCH_TARGET_CHANGED')
+          const resultStructure = payload.origin.powerBi?.schema ?? (await raw.schema())
+          controller.signal.throwIfAborted()
+          if (structureHash(resultStructure) !== catalog.structureSha256)
+            throw new AnalysisError(
+              catalog.kind === 'powerbi' ? 'PBI_MODEL_CHANGED' : 'FETCH_TARGET_CHANGED'
+            )
           used.add(id)
           validate()
           return payload
@@ -163,18 +195,25 @@ export class ConnectedDataGateway implements RetrievalGateway {
             }
           )
         : ready()
-    const mysql = chosen.filter((t) => t!.kind === 'mysql').map((t) => t!.id.slice(6))
+    const sqlTargets = chosen
+      .filter((t) => t!.kind === 'mysql' || t!.kind === 'postgres')
+      .map((t) => ({
+        targetId: t!.id,
+        rawId: t!.id.slice(t!.kind.length + 1)
+      }))
     try {
-      return mysql.length
+      return sqlTargets.length
         ? await this.sql.withNaturalConnections(
             taskId,
-            mysql,
+            sqlTargets.map((item) => item.rawId),
             requestId,
             owner,
             controller.signal,
             async (leases) => {
-              for (const [id, lease] of leases) {
-                sessions.set('mysql:' + id, lease as Raw)
+              for (const item of sqlTargets) {
+                const lease = leases.get(item.rawId)
+                if (!lease) continue
+                sessions.set(item.targetId, lease as Raw)
                 relay(lease.signal)
               }
               return usePbi()

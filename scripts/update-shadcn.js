@@ -70,7 +70,7 @@ function updateComponents() {
 
   try {
     const command = `cd "${projectRoot}" && pnpm dlx shadcn-vue@latest add ${components.join(' ')} -o`
-    execSync(command, { stdio: 'inherit' })
+    execSync(command, { stdio: 'inherit', windowsHide: true })
     console.log('组件更新完成 ✓')
   } catch (error) {
     console.error('更新组件时出错:', error.message)

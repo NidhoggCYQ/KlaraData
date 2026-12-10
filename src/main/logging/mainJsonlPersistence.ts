@@ -340,7 +340,11 @@ export class MainJsonlPersistence implements MainLogPersistence {
   }
 }
 
-function isMainLogRecordLine(level: MainLogLevel, line: string): boolean {
+export function isValidMainLogRecordLine(line: string): boolean {
+  return isMainLogRecordLine(undefined, line)
+}
+
+function isMainLogRecordLine(level: MainLogLevel | undefined, line: string): boolean {
   if (
     line.includes('\n') ||
     line.includes('\r') ||
@@ -353,6 +357,9 @@ function isMainLogRecordLine(level: MainLogLevel, line: string): boolean {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
     const record = value as Record<string, unknown>
     const context = record.context
+    const recordLevel = record.level
+    const validLevel = recordLevel === 'error' || recordLevel === 'warn' || recordLevel === 'info'
+    if (!validLevel || (level !== undefined && recordLevel !== level)) return false
     return (
       hasExactRecordFields(record) &&
       record.v === 1 &&
@@ -361,12 +368,11 @@ function isMainLogRecordLine(level: MainLogLevel, line: string): boolean {
       typeof record.seq === 'number' &&
       Number.isSafeInteger(record.seq) &&
       record.seq > 0 &&
-      record.level === level &&
       isMainLogEventName(record.event) &&
       record.process === 'main' &&
       typeof record.processInstanceId === 'string' &&
       typeof record.appVersion === 'string' &&
-      isProjectedMainLogEvent(record.event, level, context)
+      isProjectedMainLogEvent(record.event, recordLevel, context)
     )
   } catch {
     return false

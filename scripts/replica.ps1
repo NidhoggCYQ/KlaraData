@@ -1,9 +1,10 @@
 ﻿[CmdletBinding(PositionalBinding = $false)]
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('doctor','install','dev','start','sample','build','build-main','build-ui','test','e2e','typecheck','lint','format','unpack','package-win','i18n')]
+  [ValidateSet('doctor','install','dev','start','sample','build','build-main','build-ui','update-app','verify-release','test','e2e','typecheck','lint','format','unpack','package-win','i18n')]
   [string]$Action = 'doctor',
   [string]$CacheRoot = $env:SEMAPATH_DEV_CACHE,
+  [string]$ProfilePath,
   [switch]$UseBaselineNativeModules,
   [string]$BaselineResources = (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SemaPath\应用\SemaPath-0.2.19\resources'),
   [Parameter(ValueFromRemainingArguments=$true)]
@@ -12,7 +13,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $CacheRoot) {
-  $CacheRoot = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Documents\ChatGPT\数据分析工具开发\SemaPath开发缓存'
+  $semaDriveCache = 'E:\SemaPath开发缓存'
+  $semaUserProfile = [Environment]::GetFolderPath('UserProfile')
+  $semaDocCache = Join-Path $semaUserProfile 'Documents\ChatGPT\sp数据分析应用开发\SemaPath开发缓存'
+  $semaLegacyCache = Join-Path $semaUserProfile 'Documents\ChatGPT\数据分析工具开发\SemaPath开发缓存'
+  if (Test-Path -LiteralPath $semaDriveCache) {
+    $CacheRoot = $semaDriveCache
+  } elseif (Test-Path -LiteralPath $semaDocCache) {
+    $CacheRoot = $semaDocCache
+  } elseif (Test-Path -LiteralPath $semaLegacyCache) {
+    $CacheRoot = $semaLegacyCache
+  } else {
+    $CacheRoot = $semaDriveCache
+  }
 }
 $CacheRoot = [IO.Path]::GetFullPath($CacheRoot)
 $nodeRoot = Join-Path $CacheRoot 'toolchains\node-v24.18.0'
@@ -20,7 +33,7 @@ $pnpmRoot = Join-Path $CacheRoot 'toolchains\pnpm-10.34.5'
 $nodeExe = Join-Path $nodeRoot 'node.exe'
 $pnpmEntry = Join-Path $pnpmRoot 'node_modules\pnpm\bin\pnpm.cjs'
 if (-not (Test-Path -LiteralPath $nodeExe) -or -not (Test-Path -LiteralPath $pnpmEntry)) {
-  throw 'Project toolchain missing. See docs/replica/development.md and set SEMAPATH_DEV_CACHE if needed.'
+  throw "Project toolchain missing at '$CacheRoot'. See docs/replica/development.md and set SEMAPATH_DEV_CACHE if needed."
 }
 $env:PATH = $nodeRoot + ';' + (Join-Path $pnpmRoot 'node_modules\.bin') + ';' + $env:PATH
 $env:SEMAPATH_DEV_CACHE = $CacheRoot
@@ -33,7 +46,14 @@ $env:TMP = $taskTemp
 $env:ELECTRON_CACHE = Join-Path $CacheRoot 'electron'
 $env:ELECTRON_BUILDER_CACHE = Join-Path $CacheRoot 'electron-builder'
 $env:SEMAPATH_REPLICA_DATA_DIR = Join-Path $CacheRoot 'profiles\development'
-$env:SEMAPATH_REPLICA_HOME = Join-Path $CacheRoot 'profiles\development\home'
+if ($ProfilePath) {
+  $restoredProfile = (Resolve-Path -LiteralPath $ProfilePath).ProviderPath
+  if (!(Test-Path -LiteralPath (Join-Path $restoredProfile 'app_db\agent.db') -PathType Leaf)) {
+    throw 'The selected profile needs an app_db/agent.db file.'
+  }
+  $env:SEMAPATH_REPLICA_DATA_DIR = $restoredProfile
+}
+$env:SEMAPATH_REPLICA_HOME = Join-Path $env:SEMAPATH_REPLICA_DATA_DIR 'home'
 $env:DEEPCHAT_VUE_DEVTOOLS_OVERLAY = '0'
 $env:COREPACK_ENABLE_PROJECT_SPEC = '0'
 Set-Location -LiteralPath $projectRoot
@@ -69,6 +89,14 @@ switch ($Action) {
   'build' { Invoke-ProjectPnpm (@('build') + $RemainingArguments) }
   'build-main' { Invoke-ProjectPnpm @('exec','node','scripts/build-replica-main.mjs') }
   'build-ui' { Invoke-ProjectPnpm @('exec','node','scripts/build-replica-ui.mjs') }
+  'update-app' {
+    & $nodeExe (Join-Path $PSScriptRoot 'update-replica-app.mjs') @RemainingArguments
+    if ($LASTEXITCODE -ne 0) { throw 'Incremental app update failed' }
+  }
+  'verify-release' {
+    & $nodeExe (Join-Path $PSScriptRoot 'verify-release-lifecycle.mjs') @RemainingArguments
+    if ($LASTEXITCODE -ne 0) { throw 'Release lifecycle verification failed' }
+  }
   'test' { Invoke-ProjectPnpm (@('exec','vitest','run') + $RemainingArguments) }
   'e2e' { Invoke-ProjectPnpm (@('exec','playwright','test','-c','test/e2e/playwright.replica.config.ts') + $RemainingArguments) }
   'typecheck' { Invoke-ProjectPnpm @('typecheck') }

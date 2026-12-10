@@ -13,7 +13,10 @@ export class NotificationService {
 
   async showNotification(options: { id: string; title: string; body: string; silent?: boolean }) {
     const notificationsEnabled = this.settings.getNotificationsEnabled()
-    if (!notificationsEnabled) {
+    if (
+      !notificationsEnabled ||
+      (typeof Notification.isSupported === 'function' && !Notification.isSupported())
+    ) {
       return
     }
 

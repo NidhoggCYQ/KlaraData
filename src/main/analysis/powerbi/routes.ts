@@ -83,6 +83,52 @@ export function createPowerBiRoutes(service: PbiService) {
       handle(r.pbiCancelRoute.input, ({ taskId, requestId }, c) =>
         service.cancel(taskId, requestId, requireRendererCaller(c).webContentsId)
       )
+    ],
+    [
+      r.pbiMeasureStateRoute.name,
+      handle(r.pbiMeasureStateRoute.input, ({ taskId }) => service.measureState(taskId))
+    ],
+    [
+      r.pbiMeasurePolicyRoute.name,
+      handle(r.pbiMeasurePolicyRoute.input, ({ taskId, enabled }) =>
+        service.setMeasureWriteback(taskId, enabled)
+      )
+    ],
+    [
+      r.pbiMeasureProposeRoute.name,
+      handle(r.pbiMeasureProposeRoute.input, ({ taskId, bindingId, schema, draft }) =>
+        service.proposeMeasure(taskId, bindingId, schema, draft)
+      )
+    ],
+    [
+      r.pbiMeasureApproveRoute.name,
+      handle(r.pbiMeasureApproveRoute.input, ({ taskId, proposalId, diffSha256, reviewerNote }) =>
+        service.approveMeasure(taskId, proposalId, diffSha256, reviewerNote)
+      )
+    ],
+    [
+      r.pbiMeasureRejectRoute.name,
+      handle(r.pbiMeasureRejectRoute.input, ({ taskId, proposalId, reviewerNote }) =>
+        service.rejectMeasure(taskId, proposalId, reviewerNote)
+      )
+    ],
+    [
+      r.pbiMeasureApplyRoute.name,
+      handle(
+        r.pbiMeasureApplyRoute.input,
+        ({ taskId, requestId, proposalId, approvalToken, schema }, c) =>
+          owned(c, (o) =>
+            service.applyMeasure(taskId, requestId, proposalId, approvalToken, schema, o)
+          )
+      )
+    ],
+    [
+      r.pbiMeasureRollbackRoute.name,
+      handle(
+        r.pbiMeasureRollbackRoute.input,
+        ({ taskId, requestId, proposalId, reviewerNote }, c) =>
+          owned(c, (o) => service.rollbackMeasure(taskId, requestId, proposalId, reviewerNote, o))
+      )
     ]
   ])
 }

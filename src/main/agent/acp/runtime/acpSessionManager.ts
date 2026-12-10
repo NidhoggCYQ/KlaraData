@@ -993,10 +993,27 @@ export class AcpSessionManager {
 
   async resolveMcpServersForAgent(
     agentId: string,
-    mcpCapabilities?: schema.McpCapabilities
+    mcpCapabilities?: schema.McpCapabilities,
+    allowedMcpServerIds?: string[] | null
   ): Promise<schema.McpServer[]> {
     try {
-      const selections = await this.agentSettings.getAgentMcpSelections(agentId)
+      const mcpEnabled =
+        typeof this.mcpSettings.getMcpEnabled === 'function'
+          ? await this.mcpSettings.getMcpEnabled()
+          : true
+      if (!mcpEnabled) {
+        console.info(`[ACP] Global MCP is disabled; passing no MCP servers to agent ${agentId}.`)
+        return []
+      }
+
+      const rawSelections = await this.agentSettings.getAgentMcpSelections(agentId)
+      const allowedSet =
+        allowedMcpServerIds === null || allowedMcpServerIds === undefined
+          ? null
+          : new Set(allowedMcpServerIds.map((id) => id.trim()).filter(Boolean))
+      const selections = allowedSet
+        ? rawSelections.filter((name) => allowedSet.has(name))
+        : rawSelections
       if (selections.length === 0) {
         console.info(`[ACP] No MCP selections for agent ${agentId}; passing none.`)
         return []
@@ -1006,7 +1023,7 @@ export class AcpSessionManager {
       const converted = selections
         .map((name) => {
           const cfg = serverConfigs[name]
-          if (!cfg) return null
+          if (!cfg || cfg.enabled === false || cfg.disable === true) return null
           return convertMcpConfigToAcpFormat(name, cfg)
         })
         .filter((item): item is schema.McpServer => Boolean(item))

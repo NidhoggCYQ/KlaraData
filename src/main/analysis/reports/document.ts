@@ -1,8 +1,16 @@
 import type { ReportOptions, ReportRun, ReportSnapshot } from '@shared/analysisReport'
 import { compareAnalysisValues } from '@shared/analysisDecimal'
 import { AnalysisError } from '../errors'
+import { METRIC_FACT_NAMES, type MetricFact } from '@shared/analysisMetric'
 import { METHOD_RULES, type ChartKind } from '@shared/analysisStudy'
 import { renderStudyCharts } from '@shared/analysisChartSvg'
+import {
+  buildBasicAnalysisView,
+  lineSegments,
+  makeViewAxis,
+  viewAxisLabel,
+  viewLinePositions
+} from '@shared/analysisView'
 import type { FileExecutionOrigin } from '@shared/analysisFileExecution'
 
 export const escapeReportText = (value: unknown) =>
@@ -69,7 +77,17 @@ const copy = {
     part: '图表分段',
     raw: '原始值',
     day: '按日',
-    month: '按月'
+    month: '按月',
+    templateLabel: '报告版式',
+    templateNames: {
+      standard: '标准蓝白版',
+      executive: '高管汇报版',
+      analytical: '深度研究版',
+      compact: '精简紧凑版'
+    },
+    highlightsTitle: '核心指标概览',
+    tocTitle: '报告目录',
+    tocFindings: '分析结论与图表'
   },
   'en-US': {
     report: 'Analysis report',
@@ -133,7 +151,17 @@ const copy = {
     part: 'Chart segment',
     raw: 'Raw categories',
     day: 'Daily',
-    month: 'Monthly'
+    month: 'Monthly',
+    templateLabel: 'Template',
+    templateNames: {
+      standard: 'Standard',
+      executive: 'Executive Brief',
+      analytical: 'Analytical Deep-Dive',
+      compact: 'Compact Summary'
+    },
+    highlightsTitle: 'Key Metric Highlights',
+    tocTitle: 'Contents',
+    tocFindings: 'Findings & Charts'
   }
 } as const
 export function reportExpectedTokens(snapshot: ReportSnapshot): string[] {
@@ -142,6 +170,7 @@ export function reportExpectedTokens(snapshot: ReportSnapshot): string[] {
       'SemaPath',
       ...snapshot.runs.flatMap((run, runIndex) => [
         run.source.sha256,
+        ...(run.metric?.baselineSource ? [run.metric.baselineSource.sha256] : []),
         ...run.values.flatMap((value, valueIndex) => [
           `[E${runIndex + 1}.${valueIndex + 1}]`,
           value.value
@@ -195,13 +224,17 @@ export function buildReportDocument(
           ? zh
             ? 'MySQL 查询快照'
             : 'MySQL query snapshot'
-          : origin.kind === 'file_execution'
+          : origin.kind === 'postgres'
             ? zh
-              ? '文件代码执行结果'
-              : 'Recorded file execution output'
-            : zh
-              ? '跨表关联快照'
-              : 'Joined dataset snapshot'
+              ? 'PostgreSQL 查询快照'
+              : 'PostgreSQL query snapshot'
+            : origin.kind === 'file_execution'
+              ? zh
+                ? '文件代码执行结果'
+                : 'Recorded file execution output'
+              : zh
+                ? '跨表关联快照'
+                : 'Joined dataset snapshot'
     const sqlNote = zh
       ? '结果行号仅定位本次查询记录，并非业务主键；FLOAT/DOUBLE 保留源库的近似语义。'
       : 'Result row ordinals locate this query snapshot, not business primary keys. FLOAT/DOUBLE retain the source approximation.'
@@ -409,37 +442,100 @@ export function buildReportDocument(
   }
   const baseMetadata = (run: ReportRun) =>
     `<p class="scope">${text(c.source)}: ${text(run.source.name)} · ${text(c.sheet)}: ${text(run.plan.sheet)}<br>${text(c.method)}: ${text(run.study ? localized(METHOD_RULES[run.study.method].title) : c[run.plan.operation])} ${text(run.measureLabel)} · ${text(c.group)}: ${text(run.groupLabel || c.ungrouped)} · ${text(c[run.plan.grouping ?? 'raw'])}<br>${text(c.filter)}: ${text(filters(run))}<br>${text(c.unit)}: ${text(run.plan.unit || c.unset)} · ${text(c.period)}: ${text(run.plan.period || c.unset)}</p>${run.plan.rowScope ? '<p class="note">' + (options.locale === 'zh-CN' ? '继承的输入记录范围：' : 'Inherited input row scope: ') + run.plan.rowScope.rows.length + (options.locale === 'zh-CN' ? ' 行；完整行号已冻结在依据 JSON 中。' : ' rows; complete row numbers are frozen in the evidence JSON.') + '</p>' : ''}${run.plan.operation === 'count' && !run.study ? `<p class="note">${text(c.countNote)}</p>` : ''}`
-  type Point = { value: string; category: string; reference: string }
-  const metadata = (run: ReportRun) => baseMetadata(run) + originMetadata(run)
+  type Point = { value: string; exact?: string; category: string; reference: string }
+  const metricMetadata = (run: ReportRun) => {
+    const metric = run.metric!
+    const d = metric.revision.definition
+    const zh = options.locale === 'zh-CN'
+    const grain = {
+      entity: zh ? '业务键' : 'Business key',
+      day: zh ? '业务键与日期' : 'Business key and day',
+      month: zh ? '业务键与月份' : 'Business key and month'
+    }
+    const lines = (['current', 'baseline'] as const).flatMap((side) => {
+      const audit = metric[side]
+      const source = side === 'baseline' ? metric.baselineSource : run.source
+      if (!audit || !source) return []
+      const period = audit.binding.period
+      return [
+        '<p class="scope">' +
+          text(METRIC_FACT_NAMES[side][zh ? 'zh' : 'en']) +
+          ' · ' +
+          text(source.name) +
+          ' · ' +
+          text(audit.binding.sheet) +
+          ' · ' +
+          text(period ? period.from + ' – ' + period.to : c.unset) +
+          ' · ' +
+          audit.keys +
+          (zh ? ' 个匹配口径键' : ' grain keys') +
+          '</p>' +
+          '<p class="hash">SHA-256 · ' +
+          text(source.sha256) +
+          '</p>'
+      ]
+    })
+    const definition = [
+      (zh ? '指标版本 ' : 'Metric version ') + metric.revision.version,
+      d.owner,
+      grain[d.grain] + ' · ' + d.entityField,
+      d.dateField ?? '',
+      d.filter ? d.filter.field + ' = ' + d.filter.value : '',
+      d.effective ? d.effective.from + ' – ' + d.effective.to : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return '<p class="scope">' + text(definition) + '</p>' + lines.join('')
+  }
+  const metadata = (run: ReportRun) =>
+    run.metric
+      ? metricMetadata(run) +
+        originMetadata(run) +
+        (run.metric.baselineSource &&
+        run.metric.baseline &&
+        run.metric.baselineSource.id !== run.source.id
+          ? originMetadata({
+              ...run,
+              source: run.metric.baselineSource,
+              plan: {
+                ...run.plan,
+                sourceId: run.metric.baseline.binding.sourceId,
+                sheet: run.metric.baseline.binding.sheet,
+                headerRow: run.metric.baseline.binding.headerRow
+              }
+            })
+          : '')
+      : baseMetadata(run) + originMetadata(run)
   const chart = (points: Point[], kind: ChartKind, unit: string) => {
     if (kind === 'table') return ''
-    if (
-      !points.every(
-        (point) =>
-          Number.isFinite(Number(point.value)) &&
-          !(Number(point.value) === 0 && /[1-9]/.test(point.value))
-      )
+    const view = buildBasicAnalysisView(
+      kind,
+      points.map((point) => ({
+        id: point.reference,
+        category: point.category,
+        value: point.value,
+        exact: point.exact ?? point.value
+      })),
+      { label: c.value, unit }
     )
-      return `<p class="note">${text(c.chartFallback)}</p>`
-    const numbers = points.map((point) => Number(point.value))
-    const minimum = Math.min(0, ...numbers)
-    const maximum = Math.max(0, ...numbers)
-    const magnitude = Math.max(...numbers.map(Math.abs), 1e-300)
-    const low = minimum / magnitude
-    const high = maximum === minimum ? low + 1 : maximum / magnitude
-    const ratio = (value: number) => (value / magnitude - low) / (high - low)
-    const tick = (value: number) =>
-      text(
-        Number(value.toPrecision(3)).toLocaleString(options.locale, { maximumSignificantDigits: 3 })
-      )
-    const ticks = Array.from(
-      { length: 5 },
-      (_, i) => minimum * (1 - i / 4) + (maximum === minimum ? 1 : maximum) * (i / 4)
-    )
+    const axis = view && makeViewAxis(points.map((point) => point.value))
+    if (!view || !axis) return `<p class="note">${text(c.chartFallback)}</p>`
+    const { ticks, zero, positions } = axis
+    const tick = (value: string) => text(viewAxisLabel(value, options.locale))
     if (kind === 'line') {
-      const x = (index: number) => 45 + (index / Math.max(1, points.length - 1)) * 780
-      const y = (value: number) => 230 - ratio(value) * 200
-      return `<figure data-keep><svg viewBox="0 0 900 265" role="img" aria-label="${text(c.value)}">${ticks.map((value) => `<line x1="45" x2="825" y1="${y(value)}" y2="${y(value)}" class="grid"/><text x="35" y="${y(value) + 4}" text-anchor="end">${tick(value)}</text>`).join('')}<polyline points="${numbers.map((value, index) => `${x(index)},${y(value)}`).join(' ')}" fill="none" stroke="#2364ca" stroke-width="2.5"/>${points.map((point, index) => `<a href="#${text(point.reference)}"><circle cx="${x(index)}" cy="${y(numbers[index])}" r="3" fill="#2364ca"><title>${text(point.category)}: ${text(point.value)} ${text(unit)}</title></circle></a>`).join('')}<text x="45" y="252">#1</text><text x="825" y="252" text-anchor="end">#${points.length}</text></svg><figcaption>${text(c.chartNote)} ${text(unit)}</figcaption></figure>`
+      const horizontal = viewLinePositions(view)
+      const x = (index: number) => 45 + horizontal[index] * 780
+      const y = (position: number) => 230 - position * 200
+      const lines = lineSegments(view.chart.points, (index) => x(index) + ',' + y(positions[index]))
+        .filter((segment) => segment.length > 1)
+        .map(
+          (segment) =>
+            '<polyline points="' +
+            segment.join(' ') +
+            '" fill="none" stroke="#2364ca" stroke-width="2.5"/>'
+        )
+        .join('')
+      return `<figure data-keep><svg viewBox="0 0 900 265" role="img" data-view-version="${view.version}" data-value-unit="${view.axes.y}" aria-label="${text(c.value)}">${ticks.map(({ position, label }) => `<line x1="45" x2="825" y1="${y(position)}" y2="${y(position)}" class="grid"/><text x="35" y="${y(position) + 4}" text-anchor="end">${tick(label)}</text>`).join('')}${lines}${points.map((point, index) => `<a href="#${text(point.reference)}"><circle cx="${x(index)}" cy="${y(positions[index])}" r="3" fill="#2364ca"><title>${text(point.category)}: ${text(point.value)} ${text(unit)}</title></circle></a>`).join('')}<text x="45" y="252">#1</text><text x="825" y="252" text-anchor="end">#${points.length}</text></svg><figcaption>${text(c.chartNote)} ${text(unit)}</figcaption></figure>`
     }
     const shortLabel = (value: string) => {
       const letters = Array.from(value)
@@ -449,9 +545,9 @@ export function buildReportDocument(
     for (let start = 0; start < points.length; start += 12) {
       const chunk = points.slice(start, start + 12)
       const height = chunk.length * 25 + 42
-      const x = (value: number) => 260 + ratio(value) * 560
+      const x = (position: number) => 260 + position * 492
       parts.push(
-        `<figure data-keep><svg viewBox="0 0 900 ${height}" role="img" aria-label="${text(c.value)}">${ticks.map((value) => `<line x1="${x(value)}" x2="${x(value)}" y1="6" y2="${height - 26}" class="grid"/><text x="${x(value)}" y="${height - 6}" text-anchor="middle">${tick(value)}</text>`).join('')}<line x1="${x(0)}" x2="${x(0)}" y1="6" y2="${height - 26}" stroke="#53657b"/>${chunk.map((point, index) => `<text x="248" y="${index * 25 + 24}" text-anchor="end">#${start + index + 1} ${shortLabel(point.category)}</text><a href="#${text(point.reference)}"><rect x="${Math.min(x(0), x(Number(point.value)))}" y="${index * 25 + 8}" width="${Math.max(Math.abs(x(Number(point.value)) - x(0)), 0.3)}" height="19" rx="2" fill="#2364ca"><title>${text(point.category)}: ${text(point.value)} ${text(unit)}</title></rect></a>`).join('')}</svg><figcaption>${text(c.chartNote)} ${text(unit)}${points.length > 12 ? ` · ${text(c.part)} ${start + 1}-${start + chunk.length}/${points.length}` : ''}</figcaption></figure>`
+        `<figure data-keep><svg viewBox="0 0 900 ${height}" role="img" data-view-version="${view.version}" data-value-unit="${view.axes.y}" aria-label="${text(c.value)}">${ticks.map(({ position, label }) => `<line x1="${x(position)}" x2="${x(position)}" y1="6" y2="${height - 26}" class="grid"/><text x="${x(position)}" y="${height - 6}" text-anchor="middle">${tick(label)}</text>`).join('')}<line x1="${x(zero)}" x2="${x(zero)}" y1="6" y2="${height - 26}" stroke="#53657b"/>${chunk.map((point, index) => `<text x="248" y="${index * 25 + 24}" text-anchor="end">#${start + index + 1} ${shortLabel(point.category)}</text><a href="#${text(point.reference)}"><rect x="${Math.min(x(zero), x(positions[start + index]))}" y="${index * 25 + 8}" width="${Math.max(Math.abs(x(positions[start + index]) - x(zero)), 0.3)}" height="19" rx="2" fill="#2364ca"><title>${text(point.category)}: ${text(point.exact ?? point.value)} ${text(unit)}</title></rect><text x="885" y="${index * 25 + 23}" text-anchor="end">${text(point.value.length <= 22 ? point.value : viewAxisLabel(point.value, options.locale))}</text></a>`).join('')}</svg><figcaption>${text(c.chartNote)} ${text(unit)}${points.length > 12 ? ` · ${text(c.part)} ${start + 1}-${start + chunk.length}/${points.length}` : ''}</figcaption></figure>`
       )
     }
     return parts.join('')
@@ -470,6 +566,7 @@ export function buildReportDocument(
     }
     const figures = renderStudyCharts(chosen, run.values, {
       reference: (id) => ref(run.id, id),
+      zh: options.locale === 'zh-CN',
       label: localized(METHOD_RULES[study.method].title)
     })
     let tables = ''
@@ -495,12 +592,33 @@ export function buildReportDocument(
       fail: options.locale === 'zh-CN' ? '未通过' : 'Fail',
       unknown: options.locale === 'zh-CN' ? '数据不足 / 未核实' : 'Unknown / unverified'
     }
-    return `<section class="answer-section"><h2>${text(localized(METHOD_RULES[study.method].title))}</h2>${metadata(run)}<p class="note">${text(localized(study.requirements))}</p><p class="note">${text(localized(study.limits))}</p>${study.statistics.map((id) => `<p>${text(values.get(id)?.category)}: <strong class="num">${result(id)}</strong></p>`).join('')}${kind === 'table' ? '' : figures.length ? figures.map((figure) => `<figure data-keep>${figure}<figcaption>${text(localized(chosen.note))}</figcaption></figure>`).join('') : `<p class="note">${text(c.chartFallback)}</p>`}${tables}<h3>${text(options.locale === 'zh-CN' ? '方法自检' : 'Method checks')} · v${study.ruleVersion}</h3>${study.checks.map((check) => `<p><strong>${text(state[check.state])}</strong> · ${text(localized(check.detail))}</p>`).join('')}</section>`
+    return `<section class="answer-section"><h2>${text(localized(METHOD_RULES[study.method].title))}</h2>${metadata(run)}<p class="note">${text(localized(study.requirements))}</p><p class="note">${text(localized(study.limits))}</p>${study.statistics.map((id) => `<p>${text(values.get(id)?.category)}: <strong class="num">${result(id)}</strong></p>`).join('')}${kind === 'table' ? '' : figures.length ? figures.map((figure) => `<figure data-keep>${figure}<figcaption>${text(localized(chosen.note))}</figcaption></figure>`).join('') : `<p class="note">${text(localized(chosen.note) || c.chartFallback)}</p>`}${tables}<h3>${text(options.locale === 'zh-CN' ? '方法自检' : 'Method checks')} · v${study.ruleVersion}</h3>${study.checks.map((check) => `<p><strong>${text(state[check.state])}</strong> · ${text(localized(check.detail))}</p>`).join('')}</section>`
   }
   const sections = snapshot.views
     .map((view, viewIndex) => {
       const run = snapshot.runs.find((run) => run.id === view.runId)!
       if (!run) throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+      if (run.metric) {
+        const zh = options.locale === 'zh-CN'
+        const rows = Object.entries(run.metric.facts).map(([kind, id]) => {
+          const value = run.values.find((item) => item.id === id)!
+          const unit = value.unit === 'pp' ? (zh ? '个百分点' : 'pp') : value.unit
+          return [
+            text(METRIC_FACT_NAMES[kind as MetricFact][zh ? 'zh' : 'en']),
+            '<strong class="num">' + text(value.value) + ' ' + text(unit) + '</strong>',
+            text(value.exact + ' · ' + value.formula),
+            link(ref(run.id, id))
+          ]
+        })
+        return (
+          '<section class="answer-section"><h2>' +
+          text(run.measureLabel) +
+          '</h2>' +
+          metadata(run) +
+          table([c.group, c.value, c.exact, c.reference], rows) +
+          '</section>'
+        )
+      }
       if (run.study) return methodSection(run, view.chart)
       const facts = snapshot.derived.filter((fact) => fact.viewIndex === viewIndex)
       let rows: string[][] = []
@@ -523,6 +641,7 @@ export function buildReportDocument(
         ])
         points = values.map((value) => ({
           value: value.value,
+          exact: value.exact,
           category: label(value.category, run),
           reference: ref(run.id, value.id)
         }))
@@ -537,6 +656,7 @@ export function buildReportDocument(
         ])
         points = shares.map((fact) => ({
           value: fact.value!,
+          exact: fact.exact ?? undefined,
           category: label(fact.category, run),
           reference: derivedRef(fact.id)
         }))
@@ -555,6 +675,7 @@ export function buildReportDocument(
           if (!before || !difference || !percent) throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
           points.push({
             value: difference.value!,
+            exact: difference.exact ?? undefined,
             category: label(value.category, run),
             reference: derivedRef(difference.id)
           })
@@ -569,6 +690,91 @@ export function buildReportDocument(
         })
       }
       return `<section class="answer-section"><h2>${text(run.measureLabel || c.count)} · ${text(c[view.kind])}</h2>${metadata(run)}${view.kind === 'comparison' ? `<p class="note">${text(c.compareNote)}</p>${metadata(snapshot.runs.find((run) => run.id === view.baselineRunId)!)}` : view.kind === 'share' ? `<p class="note">${text(c.shareNote)}</p>` : ''}${chart(points, view.chart, view.kind === 'share' ? '%' : run.plan.unit)}${table(headers, rows)}${facts.length ? `<p class="note">${text(c.precision)}</p>` : ''}</section>`
+    })
+    .join('')
+  const customBody = snapshot.body
+    ?.map((block) => {
+      const zh = options.locale === 'zh-CN'
+      if ('text' in block) {
+        const heading = block.kind === 'action' ? '<h3>' + (zh ? '行动' : 'Action') + '</h3>' : ''
+        return (
+          '<section class="answer-section report-custom">' +
+          heading +
+          '<p>' +
+          text(block.text) +
+          '</p></section>'
+        )
+      }
+      const showFact = (run: ReportRun, id: string) => {
+        const value = run.values.find((item) => item.id === id)!
+        const category = Object.entries(run.metric?.facts ?? {}).find(
+          ([, valueId]) => valueId === id
+        )?.[0]
+        const metricLabel = category && METRIC_FACT_NAMES[category as MetricFact]
+        const unit = value.unit ?? run.plan.unit
+        return (
+          text(metricLabel ? localized(metricLabel) : label(value.category, run)) +
+          ' · <strong class="num">' +
+          text(value.value) +
+          (unit ? ' ' + text(zh && unit === 'pp' ? '个百分点' : unit) : '') +
+          '</strong> ' +
+          link(ref(run.id, id))
+        )
+      }
+      if (block.kind === 'node') {
+        const reference = block.node.reference!
+        const run = snapshot.runs.find((item) => item.id === reference.runId)!
+        return (
+          '<section class="answer-section report-custom"><h3>' +
+          text(block.node.title) +
+          '</h3><p class="note">' +
+          (zh ? '业务图版本 ' : 'Business map version ') +
+          block.graphVersion +
+          '</p>' +
+          (block.node.detail ? '<p>' + text(block.node.detail) + '</p>' : '') +
+          '<p>' +
+          showFact(run, reference.valueId) +
+          '</p></section>'
+        )
+      }
+      const run = snapshot.runs.find((item) => item.id === block.runId)!
+      let content: string
+      if (block.kind === 'fact') content = '<p>' + showFact(run, block.valueId) + '</p>'
+      else if (block.kind === 'table')
+        content = table(
+          [c.group, c.exact],
+          run.values.map((value) => [showFact(run, value.id), text(value.exact)])
+        )
+      else {
+        const view = snapshot.views.find((item) => item.runId === run.id && item.chart !== 'table')!
+        const selected = run.study?.charts.find((item) => item.kind === view.chart)
+        content = selected
+          ? renderStudyCharts(selected, run.values, {
+              reference: (id) => ref(run.id, id),
+              zh,
+              label: run.measureLabel
+            })
+              .map((figure) => '<figure data-keep>' + figure + '</figure>')
+              .join('')
+          : chart(
+              run.values.map((value) => ({
+                value: value.value,
+                exact: value.exact,
+                category: label(value.category, run),
+                reference: ref(run.id, value.id)
+              })),
+              view.chart,
+              run.plan.unit
+            )
+        if (!content) content = '<p class="note">' + text(c.chartFallback) + '</p>'
+      }
+      return (
+        '<section class="answer-section"><h3>' +
+        text(run.measureLabel) +
+        '</h3>' +
+        content +
+        '</section>'
+      )
     })
     .join('')
   const evidence = snapshot.runs
@@ -589,6 +795,13 @@ export function buildReportDocument(
                   .slice(0, 5)
                   .map(
                     (input) =>
+                      (run.metric
+                        ? ((input.side === 'baseline' ? run.metric.baselineSource : run.source)
+                            ?.name ?? '') +
+                          ' · ' +
+                          (run.metric[input.side ?? 'current']?.binding.sheet ?? '') +
+                          '!'
+                        : '') +
                       `${input.cell}=${input.value}` +
                       (input.origin?.length
                         ? ' ← ' +
@@ -685,8 +898,81 @@ export function buildReportDocument(
   const date = (date: string) =>
     new Date(date).toLocaleString(options.locale, { timeZone: 'Asia/Shanghai' })
   const landscape = options.format === 'slides'
+  const template = options.template ?? 'standard'
+  const templateBadge = c.templateNames[template]
+  const highlightCards: string[] = []
+  if (template === 'executive') {
+    const pushCard = (titleText: string, valueText: string, unitText: string, refId: string) => {
+      if (highlightCards.length >= 4) return
+      highlightCards.push(
+        `<div class="kpi-card"><div class="kpi-label">${text(titleText)}</div><div class="kpi-value num">${text(valueText)}${unitText ? ' <span class="kpi-unit">' + text(unitText) + '</span>' : ''}</div><div class="kpi-ref">${link(refId)}</div></div>`
+      )
+    }
+    snapshot.derived.forEach((fact, index) => {
+      if (fact.value == null) return
+      pushCard(fact.category || c.ungrouped, fact.value, fact.unit, `D${index + 1}`)
+    })
+    snapshot.runs.forEach((run, runIndex) => {
+      run.values.forEach((value, valueIndex) => {
+        const unit = value.unit ?? run.plan.unit ?? ''
+        const unitDisplay = options.locale === 'zh-CN' && unit === 'pp' ? '个百分点' : unit
+        const cardTitle =
+          value.category && run.measureLabel
+            ? `${run.measureLabel} · ${value.category}`
+            : label(value.category, run)
+        pushCard(cardTitle, value.value, unitDisplay, `E${runIndex + 1}.${valueIndex + 1}`)
+      })
+    })
+  }
+  const executiveHighlights =
+    template === 'executive' && highlightCards.length
+      ? `<section class="kpi-strip"><h2>${text(c.highlightsTitle)}</h2><div class="kpi-grid">${highlightCards.join('')}</div></section>`
+      : ''
+  const tocItems: Array<{ id: string; label: string }> = []
+  if (template === 'analytical') {
+    if (lineage) tocItems.push({ id: 'sec-lineage', label: fc.path })
+    if (framework) tocItems.push({ id: 'sec-framework', label: fc.frame })
+    tocItems.push({ id: 'sec-findings', label: c.tocFindings })
+    tocItems.push({ id: 'sec-evidence', label: c.evidence })
+    if (derived) tocItems.push({ id: 'sec-derived', label: c.derived })
+    tocItems.push({ id: 'sec-notes', label: c.notes })
+  }
+  const analyticalToc =
+    template === 'analytical' && tocItems.length
+      ? `<nav class="report-toc" aria-label="${text(c.tocTitle)}"><div class="toc-title">${text(c.tocTitle)}</div><ol>${tocItems.map((item) => `<li><a href="#${item.id}">${text(item.label)}</a></li>`).join('')}</ol></nav>`
+      : ''
+  const pageMargin =
+    template === 'compact'
+      ? landscape
+        ? '9mm 11mm 11mm'
+        : '11mm 12mm 13mm'
+      : landscape
+        ? '12mm 15mm 16mm'
+        : '16mm 17mm 18mm'
+  const baseFontSize =
+    template === 'compact' ? (landscape ? '12.5px' : '10.5px') : landscape ? '14px' : '12px'
+  const baseLineHeight = template === 'compact' ? '1.5' : '1.7'
+  const chartMaxHeight =
+    template === 'compact' ? (landscape ? '235' : '240') : landscape ? '295' : '300'
+  const templateCss =
+    template === 'executive'
+      ? `header.report-header{background:#10233d;color:#f5f8fc;padding:${landscape ? '18px 24px' : '16px 20px'};border-radius:8px;margin-bottom:18px;print-color-adjust:exact;-webkit-print-color-adjust:exact}header.report-header .brand{color:#8ec5ff;display:flex;align-items:center;justify-content:space-between;gap:12px}header.report-header .template-pill{font-size:11px;font-weight:600;color:#d6e8ff;border:1px solid rgba(142,197,255,.45);border-radius:999px;padding:2px 9px}header.report-header h1{color:#fff;margin:10px 0 10px}header.report-header h2{color:#c9ddf5;font-size:13px;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.04em}header.report-header .note{color:#c9d6e5}header.report-header .question{color:#fff;font-weight:500}.kpi-strip{margin:0 0 18px;break-inside:avoid}.kpi-strip h2{margin:8px 0 10px;font-size:${landscape ? '18' : '15'}px;color:#10233d}.kpi-grid{display:grid;grid-template-columns:repeat(${landscape ? '4' : '2'},minmax(0,1fr));gap:10px}.kpi-card{background:#f3f7fc;border:1px solid #d5e2f2;border-top:3px solid #1d5fd1;border-radius:6px;padding:10px 12px;min-width:0;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.kpi-label{font-size:11px;color:#4a5d75;margin-bottom:4px;overflow-wrap:anywhere}.kpi-value{font-size:${landscape ? '20' : '17'}px;font-weight:700;color:#10233d;overflow-wrap:anywhere}.kpi-unit{font-size:11px;font-weight:500;color:#4a5d75}.kpi-ref{margin-top:4px;font-size:11px}.answer-section h2{border-left:4px solid #1d5fd1;padding-left:10px;color:#10233d}tbody tr:nth-child(even) td{background:#f8fafd;print-color-adjust:exact;-webkit-print-color-adjust:exact}`
+      : template === 'analytical'
+        ? `header.report-header{border-top:4px solid #143d6b;border-bottom:1px solid #c9d6e5;padding:14px 0 12px;margin-bottom:16px}header.report-header .brand{color:#143d6b;display:flex;align-items:center;justify-content:space-between;gap:12px}header.report-header .template-pill{font-size:11px;font-weight:600;color:#143d6b;background:#eaf1fa;border-radius:4px;padding:2px 8px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.report-toc{background:#f6f8fb;border:1px solid #d7e1ec;border-radius:6px;padding:10px 14px;margin:0 0 18px;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}.toc-title{font-size:12px;font-weight:700;color:#143d6b;margin-bottom:6px;letter-spacing:.03em}.report-toc ol{margin:0;padding-left:18px;display:grid;grid-template-columns:repeat(${landscape ? '3' : '2'},minmax(0,1fr));gap:4px 16px;font-size:11px}.answer-section h2,.evidence-section h2,.derived-section h2,.framework-section h2{border-bottom:1px solid #c9d6e5;padding-bottom:6px;color:#143d6b}.scope{background:#f6f8fb;border-left:3px solid #7d9bc1;padding:5px 9px;border-radius:0 4px 4px 0;print-color-adjust:exact;-webkit-print-color-adjust:exact}th{background:#e7eff9;color:#143d6b;border-bottom:1.5px solid #9ab4d4}`
+        : template === 'compact'
+          ? `header.report-header{border-bottom:1.5px solid #2364ca;padding-bottom:8px;margin-bottom:10px}header.report-header .brand{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}header.report-header .template-pill{font-size:10px;color:#2364ca;border:1px solid #b8d0f2;border-radius:4px;padding:1px 6px}h1{font-size:${landscape ? '24' : '20'}px;margin:8px 0 8px}h2{font-size:${landscape ? '17' : '15'}px;margin:14px 0 6px}h3{font-size:12.5px;margin:10px 0 4px}p{margin:4px 0}table{margin:8px 0 12px;font-size:${landscape ? '11' : '9.5'}px}th,td{padding:5px 6px}figure{margin:10px 0}.endnote{margin-top:16px;padding-top:8px}`
+          : ''
+  const headerBrand =
+    template === 'standard'
+      ? `<div class="brand">SemaPath · ${text(c.report)}</div>`
+      : `<div class="brand"><span>SemaPath · ${text(c.report)}</span><span class="template-pill">${text(templateBadge)}</span></div>`
+  const wrappedLineage = lineage ? `<div id="sec-lineage">${lineage}</div>` : ''
+  const wrappedFramework = framework ? `<div id="sec-framework">${framework}</div>` : ''
+  const wrappedFindings = `<div id="sec-findings">${customBody ?? sections}</div>`
+  const wrappedEvidence = `<div id="sec-evidence">${evidence}</div>`
+  const wrappedDerived = derived ? `<div id="sec-derived">${derived}</div>` : ''
   return `<!doctype html><html lang="${options.locale}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"><title>${text(options.title)}</title><style>
-@page{size:${landscape ? '338.6667mm 190.5mm' : '210mm 297mm'};margin:${landscape ? '12mm 15mm 16mm' : '16mm 17mm 18mm'}}
-*{box-sizing:border-box}html{color:#172638;background:#fff;font-family:'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif;font-size:${landscape ? '14px' : '12px'};line-height:1.7}body{width:${landscape ? '1166' : '665'}px;max-width:100%;margin:0}h1,h2,h3{overflow-wrap:anywhere;line-height:1.45;font-weight:650}h1{font-size:${landscape ? '32' : '26'}px;margin:16px 0 22px}h2{font-size:${landscape ? '23' : '19'}px;margin:28px 0 14px;break-after:avoid}h3{font-size:14px;margin:20px 0 8px;break-after:avoid}p{margin:8px 0;overflow-wrap:anywhere;orphans:3;widows:3}.brand{font-size:16px;font-weight:700;color:#2364ca;letter-spacing:-.02em}.scope,.note{font-size:11px;color:#526277}.question{white-space:pre-wrap}.answer-section,.evidence-section,.derived-section,.framework-section{${landscape ? 'break-before:page;' : ''}}table{width:100%;table-layout:fixed;border-collapse:collapse;margin:16px 0 22px;font-size:${landscape ? '12' : '10.5'}px}thead{display:table-header-group}tr{break-inside:avoid}th,td{border-bottom:1px solid #dce3ed;text-align:left;vertical-align:top;padding:9px 7px;overflow-wrap:anywhere;white-space:pre-wrap}th{background:#edf3fc;font-weight:600}th:first-child{width:17%}td .num{font-weight:650}a{color:#2364ca;text-decoration:none}.num{font-variant-numeric:tabular-nums}.hash{font:10px/1.8 Consolas,monospace;overflow-wrap:anywhere}.expression{white-space:pre-wrap;font-variant-numeric:tabular-nums}figure{margin:18px 0;break-inside:avoid}svg{display:block;width:100%;max-height:${landscape ? '295' : '300'}px;font-family:Arial,sans-serif;font-size:12px;fill:#425267}.grid{stroke:#dfe6ef;stroke-width:1}figcaption{font-size:10px;color:#526277}.endnote{break-inside:avoid;page-break-inside:avoid;margin-top:30px;padding-top:14px;border-top:1px solid #dce3ed}article{padding-bottom:10px;break-inside:avoid}
-</style></head><body><header><div class="brand">SemaPath · ${text(c.report)}</div><h1>${text(options.title)}</h1><p class="note">${text(c.published)} ${text(date(snapshot.answer.publishedAt))} · ${text(c.frozen)} ${text(date(snapshot.frozenAt))}</p><h2>${text(c.question)}</h2><p class="question">${text(snapshot.answer.question || c.unset)}</p><p class="note">${text(c.frozenNotice)}</p></header>${lineage}${framework}${sections}${evidence}${derived}<section class="endnote"><h2>${text(c.notes)}</h2>${warnings.map((warning) => `<p>${text(warning)}</p>`).join('')}<p>${text(c.frozenNotice)}</p><p class="hash">${text(c.signature)}: ${text(snapshotHash)}</p><p class="hash">${text(c.record)}: ${text(snapshot.answer.id)} · ${text(snapshot.answer.candidateHash)}</p></section></body></html>`
+@page{size:${landscape ? '338.6667mm 190.5mm' : '210mm 297mm'};margin:${pageMargin}}
+*{box-sizing:border-box}html{color:#172638;background:#fff;font-family:'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif;font-size:${baseFontSize};line-height:${baseLineHeight}}body{width:${landscape ? '1166' : '665'}px;max-width:100%;margin:0}h1,h2,h3{overflow-wrap:anywhere;line-height:1.45;font-weight:650}h1{font-size:${landscape ? '32' : '26'}px;margin:16px 0 22px}h2{font-size:${landscape ? '23' : '19'}px;margin:28px 0 14px;break-after:avoid}h3{font-size:14px;margin:20px 0 8px;break-after:avoid}p{margin:8px 0;overflow-wrap:anywhere;orphans:3;widows:3}.brand{font-size:16px;font-weight:700;color:#2364ca;letter-spacing:-.02em}.scope,.note{font-size:11px;color:#526277}.question{white-space:pre-wrap}.answer-section,.evidence-section,.derived-section,.framework-section{${landscape ? 'break-before:page;' : ''}}table{width:100%;table-layout:fixed;border-collapse:collapse;margin:16px 0 22px;font-size:${landscape ? '12' : '10.5'}px}thead{display:table-header-group}tr{break-inside:avoid}th,td{border-bottom:1px solid #dce3ed;text-align:left;vertical-align:top;padding:9px 7px;overflow-wrap:anywhere;white-space:pre-wrap}th{background:#edf3fc;font-weight:600}th:first-child{width:17%}td .num{font-weight:650}a{color:#2364ca;text-decoration:none}.num{font-variant-numeric:tabular-nums}.hash{font:10px/1.8 Consolas,monospace;overflow-wrap:anywhere}.expression{white-space:pre-wrap;font-variant-numeric:tabular-nums}figure{margin:18px 0;break-inside:avoid}svg{display:block;width:100%;max-height:${chartMaxHeight}px;font-family:Arial,sans-serif;font-size:12px;fill:#425267}.grid{stroke:#dfe6ef;stroke-width:1}figcaption{font-size:10px;color:#526277}.endnote{break-inside:avoid;page-break-inside:avoid;margin-top:30px;padding-top:14px;border-top:1px solid #dce3ed}article{padding-bottom:10px;break-inside:avoid}
+.report-custom p{white-space:pre-line;overflow-wrap:anywhere}${templateCss}</style></head><body data-template="${template}"><header class="report-header">${headerBrand}<h1>${text(options.title)}</h1><p class="note">${text(c.published)} ${text(date(snapshot.answer.publishedAt))} · ${text(c.frozen)} ${text(date(snapshot.frozenAt))}</p><h2>${text(c.question)}</h2><p class="question">${text(snapshot.answer.question || c.unset)}</p><p class="note">${text(c.frozenNotice)}</p></header>${executiveHighlights}${analyticalToc}${wrappedLineage}${wrappedFramework}${wrappedFindings}${wrappedEvidence}${wrappedDerived}<section id="sec-notes" class="endnote"><h2>${text(c.notes)}</h2>${warnings.map((warning) => `<p>${text(warning)}</p>`).join('')}<p>${text(c.frozenNotice)}</p><p class="hash">${text(c.signature)}: ${text(snapshotHash)}</p><p class="hash">${text(c.record)}: ${text(snapshot.answer.id)} · ${text(snapshot.answer.candidateHash)}</p></section></body></html>`
 }

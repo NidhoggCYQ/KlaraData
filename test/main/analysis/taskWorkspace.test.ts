@@ -1,8 +1,7 @@
 import { AnalysisBranchService } from '@/analysis/branchService'
-import { AnalysisUiTable, AnalysisContextsTable } from '@/analysis/data/analysisInteraction'
 import { randomUUID, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +14,7 @@ import {
   AnalysisToolOperationsTable
 } from '@/analysis/data/analysisWorkspace'
 import { AnalysisService } from '@/analysis/service'
+import { AnalysisError } from '@/analysis/errors'
 import { AnalysisWorkspaceService } from '@/analysis/workspaceService'
 import { AnalysisToolService } from '@/analysis/toolService'
 import { AnalysisInteractionService } from '@/analysis/interactionService'
@@ -23,7 +23,11 @@ import { sqlSnapshot } from '@/analysis/sqlSnapshot'
 import { freezeReportAnswer, validateReportSnapshot } from '@/analysis/reports/snapshot'
 import { createAnalysisWorkbook } from '../../fixtures/analysisWorkbook'
 
-const transport = vi.hoisted(() => ({ block: false }))
+const transport = vi.hoisted(() => ({
+  block: false,
+  rejectLate: undefined as (() => void) | undefined,
+  ignoreAbort: false
+}))
 vi.mock('@/analysis/workerClient', async () => {
   const actual = await vi.importActual<typeof import('@/analysis/workbook')>('@/analysis/workbook')
   return {
@@ -36,6 +40,10 @@ vi.mock('@/analysis/workerClient', async () => {
       plan: AnalysisPlan,
       signal?: AbortSignal
     ) => {
+      if (transport.ignoreAbort)
+        await new Promise<never>((_resolve, reject) => {
+          transport.rejectLate = () => reject(new AnalysisError('INVALID_NUMBER'))
+        })
       if (transport.block)
         await new Promise<void>((_resolve, reject) => {
           if (signal?.aborted) reject(signal.reason)
@@ -194,6 +202,8 @@ beforeEach(async () => {
   records.clear()
   createSession.mockClear()
   transport.block = false
+  transport.ignoreAbort = false
+  transport.rejectLate = undefined
   providerId = 'synthetic'
   modelId = 'fixture'
   setupServices()
@@ -396,7 +406,7 @@ describe('Analysis Agent contracts, evidence and publication', () => {
     ).rejects.toThrow('ANALYSIS_TOOL_REPLAY')
     expect(analysis.get(task.id).runs).toHaveLength(1)
   })
-  it('records a cancelled report as a failed tool invocation rather than a generated deliverable', async () => {
+  it('records a cancelled report as stopped and has no generated deliverable', async () => {
     const candidate = await submit(await calculate())
     candidate.reviewReceiptId = (
       await call('analysis_get', { turnId: candidate.turnId })
@@ -410,7 +420,11 @@ describe('Analysis Agent contracts, evidence and publication', () => {
     expect(result.isError).toBe(true)
     expect(result.data.error).toBe('REPORT_CANCELLED')
     expect(workspace.operations(task.id)).toContainEqual(
-      expect.objectContaining({ tool: 'report_export', state: 'failed', error: 'REPORT_CANCELLED' })
+      expect.objectContaining({
+        tool: 'report_export',
+        state: 'cancelled',
+        error: 'REPORT_CANCELLED'
+      })
     )
   })
   it('does not execute invalid arguments or allow another task’s run/candidate to be read', async () => {
@@ -478,6 +492,75 @@ describe('Analysis Agent contracts, evidence and publication', () => {
       expect(analysis.get(task.id).runs).toHaveLength(1)
     }
   )
+  it('preserves the stopped state when a cancelled worker later rejects with a different error', async () => {
+    const controller = new AbortController()
+    transport.ignoreAbort = true
+    const pending = call(
+      'datasource_query',
+      { kind: 'file', plan: plan() },
+      { signal: controller.signal }
+    )
+    await vi.waitFor(() => expect(transport.rejectLate).toBeTypeOf('function'))
+    controller.abort()
+    transport.rejectLate!()
+    expect((await pending).data.error).toBe('ANALYSIS_CANCELLED')
+    expect(workspace.operations(task.id)[0]).toMatchObject({
+      tool: 'datasource_query',
+      state: 'cancelled',
+      error: 'ANALYSIS_CANCELLED'
+    })
+    expect(analysis.get(task.id).runs).toHaveLength(0)
+    transport.ignoreAbort = false
+    await calculate()
+    expect(workspace.operations(task.id).map((entry) => entry.state)).toEqual([
+      'succeeded',
+      'cancelled'
+    ])
+  })
+
+  it('rebinds only this task and restores an exact published version with a prior review receipt', async () => {
+    const runId = await calculate()
+    const published = await submit(runId)
+    published.reviewReceiptId = (
+      await call('analysis_get', { turnId: published.turnId })
+    ).data.reviewReceipt.id
+    const confirmed = await call('answer_confirm', published)
+    expect(confirmed.data.published).toBe(true)
+    const pending = await submit(await calculate())
+    const readArgs = { turnId: pending.turnId }
+    const readOptions = { id: 'candidate-read' }
+    const read = await call('analysis_get', readArgs, readOptions)
+    pending.reviewReceiptId = read.data.reviewReceipt.id
+    expect((await call('analysis_get', readArgs, readOptions)).data.reviewReceipt).toEqual(
+      read.data.reviewReceipt
+    )
+
+    const other = await analysis.addSources(analysis.create('另一项任务').id, [file])
+    const before = analysis.get(task.id)
+    const replacement = path.join(directory, '移动后的销售数据.xlsx')
+    await rename(file, replacement)
+    const rebound = await analysis.refresh(task.id, before.sources[0].id, replacement)
+    expect(rebound.sources[0]).toMatchObject({
+      path: replacement,
+      sha256: before.sources[0].sha256
+    })
+    expect(rebound.sources[0].id).not.toBe(before.sources[0].id)
+    expect(analysis.get(other.id).sources).toEqual(other.sources)
+    expect(rebound.runs).toEqual(before.runs)
+    expect(rebound.turns).toEqual(before.turns)
+
+    setupServices()
+    tools.interruptOpen()
+    expect((await call('analysis_get', readArgs, readOptions)).data.error).toBe('SOURCE_CHANGED')
+    expect((await call('answer_confirm', pending)).data.error).toBe('SOURCE_CHANGED')
+    const recovered = await call('answer_resume', { turnId: published.turnId })
+    expect(recovered.data.candidate.answer).toEqual(confirmed.data.answer)
+    expect(recovered.data.runs[0].values[0].value).toBe('0.3')
+    expect((await call('analysis_evidence', { runId })).data.values[0].value).toBe('0.3')
+    expect((await call('answer_confirm', published)).data).toEqual(confirmed.data)
+    expect(analysis.get(task.id).turns).toEqual(before.turns)
+  })
+
   it('marks unknown outcomes interrupted on restart instead of replaying a possible committed operation', async () => {
     const id = 'interrupted-call'
     const key = createHash('sha256')

@@ -1,5 +1,10 @@
 import { BrowserWindow, dialog, webContents } from 'electron'
 import type { z } from 'zod'
+import { rename, unlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { graphPngBytes } from './businessGraph'
+import { reportFilename } from './reports/service'
 import {
   analysisCreateRoute,
   analysisDataTargetsRoute,
@@ -16,7 +21,12 @@ import {
   analysisRefreshRoute,
   analysisRemoveRoute,
   analysisRenameRoute,
-  analysisRunRoute
+  analysisDeleteRoute,
+  analysisRunRoute,
+  analysisMetricSaveRoute,
+  analysisMetricRunRoute,
+  analysisGraphSaveRoute,
+  analysisGraphPngRoute
 } from '@shared/contracts/routes/analysis.routes'
 import {
   createRouteMap,
@@ -91,21 +101,28 @@ export function createAnalysisRoutes(service: AnalysisService) {
       handle(analysisRenameRoute.input, ({ taskId, title }) => service.rename(taskId, title))
     ],
     [
+      analysisDeleteRoute.name,
+      handle(analysisDeleteRoute.input, ({ taskId }) => service.deleteTask(taskId))
+    ],
+    [
       analysisPickRoute.name,
-      handle(analysisPickRoute.input, async ({ taskId }, context) => {
+      handle(analysisPickRoute.input, async ({ taskId, sourceId }, context) => {
         service.get(taskId)
         const caller = requireRendererCaller(context)
         const window = caller.windowId == null ? null : BrowserWindow.fromId(caller.windowId)
         const options = {
-          properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+          properties: (sourceId ? ['openFile'] : ['openFile', 'multiSelections']) as Array<
+            'openFile' | 'multiSelections'
+          >,
           filters: [{ name: 'Excel / CSV', extensions: ['xlsx', 'xls', 'csv'] }]
         }
         const result = window
           ? await dialog.showOpenDialog(window, options)
           : await dialog.showOpenDialog(options)
-        return result.canceled
-          ? service.get(taskId)
-          : await service.addSources(taskId, result.filePaths)
+        if (result.canceled || !result.filePaths[0]) return service.get(taskId)
+        return sourceId
+          ? service.refresh(taskId, sourceId, result.filePaths[0])
+          : service.addSources(taskId, result.filePaths)
       })
     ],
     [
@@ -121,6 +138,56 @@ export function createAnalysisRoutes(service: AnalysisService) {
     [
       analysisPreviewRoute.name,
       handle(analysisPreviewRoute.input, (input) => service.preview(input))
+    ],
+    [
+      analysisGraphSaveRoute.name,
+      handle(analysisGraphSaveRoute.input, ({ taskId, graph }) =>
+        service.saveBusinessGraph(taskId, graph)
+      )
+    ],
+    [
+      analysisGraphPngRoute.name,
+      handle(analysisGraphPngRoute.input, async ({ taskId, payload }, ctx) => {
+        const task = service.get(taskId)
+        const data = graphPngBytes(payload.image)
+        const caller = requireRendererCaller(ctx)
+        const window = caller.windowId == null ? null : BrowserWindow.fromId(caller.windowId)
+        const options = {
+          defaultPath: reportFilename(task.title, '-business-map.png'),
+          filters: [{ name: 'PNG', extensions: ['png'] }]
+        }
+        const result = window
+          ? await dialog.showSaveDialog(window, options)
+          : await dialog.showSaveDialog(options)
+        if (result.canceled || !result.filePath) return false
+        if (!result.filePath.toLowerCase().endsWith('.png'))
+          throw new AnalysisError('REPORT_SAVE_FAILED')
+        const temporary = path.join(
+          path.dirname(result.filePath),
+          '.semapath-map-' + randomUUID() + '.tmp'
+        )
+        try {
+          await writeFile(temporary, data, { flag: 'wx' })
+          await rename(temporary, result.filePath)
+          return true
+        } catch {
+          throw new AnalysisError('REPORT_SAVE_FAILED')
+        } finally {
+          await unlink(temporary).catch(() => {})
+        }
+      })
+    ],
+    [
+      analysisMetricSaveRoute.name,
+      handle(analysisMetricSaveRoute.input, ({ taskId, metric }) =>
+        service.saveMetric(taskId, metric)
+      )
+    ],
+    [
+      analysisMetricRunRoute.name,
+      handle(analysisMetricRunRoute.input, ({ taskId, metric }) =>
+        service.runMetric(taskId, metric)
+      )
     ],
     [
       analysisRunRoute.name,

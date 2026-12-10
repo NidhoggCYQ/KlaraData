@@ -23,7 +23,7 @@ describe('install-sharp-for-platform', () => {
     const workspacePath = path.join(tmpDir, 'pnpm-workspace.yaml')
     await writeFile(workspacePath, "publicHoistPattern:\n  - '@img/sharp-*'\n")
 
-    execFileSync(process.execPath, [path.join(process.cwd(), 'scripts/install-sharp-for-platform.js')], {
+    execFileSync(process.execPath, [path.join(process.cwd(), 'scripts/install-sharp-for-platform.js')], { windowsHide: true,
       cwd: tmpDir,
       env: {
         ...process.env,

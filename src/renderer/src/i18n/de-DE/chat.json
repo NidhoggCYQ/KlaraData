@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " und {count} weitere",
     "unnamedFile": "Unbenannte Datei",
     "audioInputUnsupportedTitle": "Das aktuelle Modell unterstützt keine Audioanhänge",
-    "audioInputUnsupportedDescription": "Modell {model} unterstützt keine Audioeingabe. {count} Audioanhänge wurden ignoriert."
+    "audioInputUnsupportedDescription": "Modell {model} unterstützt keine Audioeingabe. {count} Audioanhänge wurden ignoriert.",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "pendingInput": {
     "resume": "Warteschlange fortsetzen",
@@ -345,7 +352,9 @@
     }
   },
   "newThread": {
-    "title": "Bauen und erkunden"
+    "title": "Bauen und erkunden",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Aufgabenübersicht",

@@ -11,7 +11,20 @@ const router = createRouter({
     },
     {
       path: '/',
-      redirect: '/analysis'
+      redirect: '/chat'
+    },
+    {
+      path: '/scheduled-tasks',
+      alias: ['/settings/scheduled-tasks'],
+      name: 'scheduled-tasks',
+      component: () => import('@/pages/ScheduledTasksPage.vue'),
+      meta: { titleKey: 'routes.settings-scheduled-tasks', icon: 'lucide:clock' }
+    },
+    {
+      path: '/settings/:section?',
+      name: 'in-app-settings',
+      component: () => import('@/pages/InAppSettingsPage.vue'),
+      meta: { titleKey: 'routes.settings', icon: 'lucide:settings' }
     },
     {
       path: '/analysis',

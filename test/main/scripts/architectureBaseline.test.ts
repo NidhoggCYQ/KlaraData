@@ -35,7 +35,7 @@ function runGenerator(outputDir: string) {
   return spawnSync(
     process.execPath,
     ['scripts/generate-architecture-baseline.mjs', '--output-dir', outputDir],
-    { cwd: ROOT, encoding: 'utf8' }
+    { windowsHide: true, cwd: ROOT, encoding: 'utf8' }
   )
 }
 

@@ -120,12 +120,7 @@
           <Icon icon="lucide:calendar-clock" class="h-5 w-5" />
         </div>
         <div class="text-sm font-medium">{{ t('settings.cronJobs.empty') }}</div>
-        <DcButton
-          variant="outline"
-          size="sm"
-          :disabled="pageOperationPending || hasDirtyJobs"
-          @click="addJob"
-        >
+        <DcButton size="sm" :disabled="pageOperationPending || hasDirtyJobs" @click="addJob">
           <Icon icon="lucide:plus" class="mr-1 h-4 w-4" />
           {{ t('settings.cronJobs.actions.newJob') }}
         </DcButton>

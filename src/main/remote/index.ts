@@ -1110,7 +1110,10 @@ export class RemoteService {
       accounts.find((account) => account.lastError)?.lastError ??
       (!remoteConfig.enabled
         ? null
-        : (remoteConfig.accounts.find((account) => account.lastFatalError)?.lastFatalError ?? null))
+        : accounts.length === 0
+          ? 'Weixin iLink login is required before enabling.'
+          : (remoteConfig.accounts.find((account) => account.lastFatalError)?.lastFatalError ??
+            null))
 
     return {
       channel: 'weixin-ilink',
@@ -1792,7 +1795,7 @@ export class RemoteService {
     }
 
     if (states.length === 0) {
-      return 'stopped'
+      return 'error'
     }
 
     if (states.includes('error')) {

@@ -25,7 +25,7 @@ describe('scanAndDetectDiscoveriesInWorker', () => {
     fs.mkdirSync(cursorSkillDir, { recursive: true })
     fs.writeFileSync(
       path.join(cursorSkillDir, 'SKILL.md'),
-      ['---', 'name: alpha', 'description: Alpha skill', '---', '', '# Alpha'].join('\n'),
+      ['---', 'name: alpha', 'description: Alpha skill', '---', '', '# Alpha'].join('\r\n'),
       'utf-8'
     )
 

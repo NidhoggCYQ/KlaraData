@@ -1,5 +1,15 @@
-import type { StudyChart, StudyChartPoint } from './analysisStudy'
-export type PlotValue = { id: string; value: string; exact: string }
+import { sankey, sankeyLinkHorizontal } from 'd3-sankey'
+import { decimal } from './analysisDecimal'
+import { hasAcyclicStudyFlow, type StudyChart, type StudyChartPoint } from './analysisStudy'
+import {
+  buildAnalysisView,
+  lineSegments,
+  makeViewAxis,
+  viewAxisLabel,
+  viewLinePositions,
+  type PlotValue
+} from './analysisView'
+export type { PlotValue } from './analysisView'
 export const escapeChartText = (value: unknown) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -35,35 +45,19 @@ export function heatmapForeground(fill: string, opacity: number, dark: boolean):
 export function renderStudyCharts(
   spec: StudyChart,
   values: PlotValue[],
-  options: { reference?: (id: string) => string; dark?: boolean; label?: string } = {}
+  options: { reference?: (id: string) => string; dark?: boolean; label?: string; zh?: boolean } = {}
 ): string[] {
   if (spec.kind === 'table') return []
-  const byId = new Map(values.map((value) => [value.id, value]))
+  const view = buildAnalysisView(spec, values, options.dark)
+  if (!view) return []
+  const byId = new Map(view.values.map((value) => [value.id, value]))
   const value = (id: string | undefined) => (id ? byId.get(id) : undefined)
   const numeric = (id: string | undefined) => Number(value(id)?.value ?? 0)
-  const ids = spec.points
-    .flatMap((point) => [
-      point.valueId,
-      point.xId,
-      point.yId,
-      point.sizeId,
-      point.lowerId,
-      point.q1Id,
-      point.medianId,
-      point.q3Id,
-      point.upperId,
-      point.startId,
-      point.endId,
-      ...(point.outlierIds ?? [])
-    ])
-    .filter((id): id is string => !!id)
   if (
-    ids.some(
-      (id) =>
-        !value(id) ||
-        !Number.isFinite(numeric(id)) ||
-        (numeric(id) === 0 && /[1-9]/.test(value(id)!.value))
-    )
+    view.values.some(
+      ({ id, value }) => !Number.isFinite(numeric(id)) || (numeric(id) === 0 && /[1-9]/.test(value))
+    ) &&
+    !['line', 'rank_change', 'sankey', 'gauge'].includes(spec.kind)
   )
     return []
   const palette = options.dark
@@ -86,8 +80,8 @@ export function renderStudyCharts(
   const muted = options.dark ? '#b3c3d7' : '#526277'
   const grid = options.dark ? '#435166' : '#dce3ed'
   const svg = (body: string, height = 330) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 ${height}" role="img" aria-label="${esc(options.label ?? spec.kind)}" style="color:${ink};font-family:Arial,'Microsoft YaHei',sans-serif;font-size:12px;fill:${ink}"><title>${esc(options.label ?? spec.kind)}</title>${body}</svg>`
-  const displayValue = (v: string) => (v.length > 10 ? '≈ ' + Number(v).toPrecision(4) : v)
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 ${height}" role="${options.reference ? 'img' : 'group'}" data-view-version="${view.version}" data-value-unit="${view.axes.y}" aria-label="${esc(options.label ?? spec.kind)}" style="color:${ink};font-family:Arial,'Microsoft YaHei',sans-serif;font-size:12px;fill:${ink}"><title>${esc(options.label ?? spec.kind)}</title>${body}</svg>`
+  const displayValue = (v: string) => (v.length > 24 ? '≈ ' + viewAxisLabel(v) : v)
   const short = (s: string, n = 14) => {
     const letters = Array.from(s)
     return esc(letters.slice(0, n).join('') + (letters.length > n ? '…' : ''))
@@ -128,6 +122,183 @@ export function renderStudyCharts(
       .join('') +
     text(90, 18, spec.yLabel) +
     text(825, 315, spec.xLabel, 'end')
+
+  if (spec.kind === 'rank_change') {
+    if (!spec.rankTies || !spec.points.length || view.axes.x !== 'period') return []
+    const horizontal = viewLinePositions(view)
+    const entries = spec.points.map((point, index) => ({
+      point,
+      x: 92 + horizontal[index] * 700,
+      rank: numeric(point.rankId)
+    }))
+    if (
+      entries.some(
+        ({ x, rank }) => !Number.isFinite(x) || !Number.isInteger(rank) || rank < 1 || rank > 12
+      )
+    )
+      return []
+    const bySeries = new Map<string, typeof entries>()
+    const byPeriodAndRank = new Map<string, typeof entries>()
+    for (const entry of entries) {
+      const name = entry.point.series ?? ''
+      const position = entry.x + ':' + entry.rank
+      if (!bySeries.has(name)) bySeries.set(name, [])
+      if (!byPeriodAndRank.has(position)) byPeriodAndRank.set(position, [])
+      bySeries.get(name)!.push(entry)
+      byPeriodAndRank.get(position)!.push(entry)
+    }
+    for (const tied of byPeriodAndRank.values())
+      tied.forEach(
+        (entry, index) =>
+          (entry.x += (index - (tied.length - 1) / 2) * Math.min(10, 32 / tied.length))
+      )
+    const maxRank = Math.max(2, ...entries.map(({ rank }) => rank))
+    const y = (rank: number) => 32 + ((rank - 1) / (maxRank - 1)) * 180
+    let body = Array.from({ length: maxRank }, (_, index) => {
+      const rank = index + 1
+      return line(65, y(rank), 823, y(rank)) + text(57, y(rank) + 4, String(rank), 'end', muted)
+    }).join('')
+    const labels = [
+      ...new Map(spec.points.map((point, index) => [point.time, { point, index }])).values()
+    ]
+    labels.forEach(({ point, index }, at) => {
+      if (
+        labels.length <= 10 ||
+        at % Math.ceil(labels.length / 9) === 0 ||
+        at === labels.length - 1
+      ) {
+        const x = 92 + horizontal[index] * 700
+        body += text(x, 242, point.label, 'middle', muted)
+      }
+    })
+    const legendRows = Math.ceil(bySeries.size / 3)
+    Array.from(bySeries).forEach(([series, entries], order) => {
+      const color = palette[order % palette.length]
+      for (const segment of lineSegments(
+        entries.map(({ point }) => point),
+        (index) => entries[index]
+      )) {
+        if (segment.length > 1)
+          body += `<polyline points="${segment.map(({ x, rank }) => x + ',' + y(rank)).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5"/>`
+      }
+      for (const { point, x, rank } of entries) {
+        const tooltip = title(point) + (options.zh ? ' · 排名 ' : ' · rank ') + rank
+        body += mark(
+          point.rankId!,
+          `<circle cx="${x}" cy="${y(rank)}" r="5" fill="${color}"/>`,
+          tooltip
+        )
+      }
+      const x = 92 + (order % 3) * 254
+      const yLegend = 270 + Math.floor(order / 3) * 20
+      body += `<circle cx="${x}" cy="${yLegend - 4}" r="4" fill="${color}"/><text x="${x + 11}" y="${yLegend}"><title>${esc(series)}</title>${short(series, 20)}</text>`
+    })
+    return [svg(body, 271 + legendRows * 20)]
+  }
+  if (spec.kind === 'sankey') {
+    const flow = spec.flow
+    if (!flow || !hasAcyclicStudyFlow(flow.nodes, flow.links)) return []
+    let amounts: string[]
+    try {
+      amounts = flow.links.map(({ valueId }) => value(valueId)!.value)
+      if (amounts.some((amount) => decimal(amount).coefficient <= 0n)) return []
+    } catch {
+      return []
+    }
+    const weights = makeViewAxis(amounts)?.positions
+    if (!weights) return []
+    type FlowNode = (typeof flow.nodes)[number]
+    type FlowLink = { valueId: string }
+    const height = Math.max(300, 150 + flow.nodes.length * 11)
+    const graph = sankey<FlowNode, FlowLink>()
+      .nodeId((node) => node.id)
+      .nodeWidth(13)
+      .nodePadding(12)
+      .extent([
+        [136, 22],
+        [764, height - 24]
+      ])({
+      nodes: flow.nodes.map((node) => ({ ...node })),
+      links: flow.links.map(({ sourceId, targetId, valueId }, index) => ({
+        source: sourceId,
+        target: targetId,
+        valueId,
+        value: Math.max(1e-9, weights[index])
+      }))
+    })
+    const linkPath = sankeyLinkHorizontal<FlowNode, FlowLink>()
+    const inkFor = (index: number) => palette[index % palette.length]
+    let body = ''
+    for (const link of graph.links) {
+      if (typeof link.source !== 'object' || typeof link.target !== 'object') continue
+      const { source, target } = link
+      const tooltip =
+        source.label + ' → ' + target.label + ' · ' + value(link.valueId)!.exact + ' ' + spec.unit
+      body += mark(
+        link.valueId,
+        `<path d="${linkPath(link)}" fill="none" stroke="${inkFor(source.index!)}" stroke-opacity=".52" stroke-width="${Math.max(1.5, link.width!)}"/>`,
+        tooltip
+      )
+    }
+    for (const node of graph.nodes) {
+      const left = node.x0! < 450
+      const y = (node.y0! + node.y1!) / 2 + 4
+      body += rect(
+        node.x0!,
+        node.y0!,
+        node.x1! - node.x0!,
+        Math.max(1, node.y1! - node.y0!),
+        inkFor(node.index!)
+      )
+      body += `<text x="${left ? node.x0! - 8 : node.x1! + 8}" y="${y}" text-anchor="${left ? 'end' : 'start'}" paint-order="stroke" stroke="${options.dark ? '#0b1220' : '#fff'}" stroke-width="3"><title>${esc(node.label)}</title>${short(node.label, 12)}</text>`
+    }
+    return [svg(body, height)]
+  }
+  if (spec.kind === 'gauge') {
+    const gauge = spec.gauge
+    if (!gauge) return []
+    const actual = value(gauge.actualId)!
+    const target = value(gauge.targetId)!
+    const rate = value(gauge.rateId)
+    const aLabel = options.zh ? '实际' : 'Actual'
+    const tLabel = options.zh ? '目标' : 'Target'
+    const position = (pct: number, radius: number) => {
+      const angle = (pct / 100 - 1) * Math.PI
+      return [450 + Math.cos(angle) * radius, 213 + Math.sin(angle) * radius]
+    }
+    const arc = (pct: number) =>
+      `M${position(0, 132).join(',')} A132,132 0 0 1 ${position(pct, 132).join(',')}`
+    let body = `<path d="${arc(100)}" fill="none" stroke="${grid}" stroke-width="16"/>`
+    for (const tick of gauge.ticks) {
+      const [x, y] = position(tick, 155)
+      body += text(x, y + 4, tick + '%', 'middle', muted)
+    }
+    if (rate) {
+      const progress = Math.min(100, Math.max(0, Number(rate.value)))
+      const [x, y] = position(progress, 111)
+      if (progress > 0)
+        body += `<path d="${arc(progress)}" fill="none" stroke="${palette[0]}" stroke-width="16"/>`
+      body +=
+        line(450, 213, x, y, palette[0]) + `<circle cx="450" cy="213" r="5" fill="${palette[0]}"/>`
+      body += mark(
+        rate.id,
+        `<text x="450" y="254" fill="${ink}" text-anchor="middle" font-size="28" font-weight="bold">${esc(displayValue(rate.value))}%</text>`,
+        rate.exact + ' %'
+      )
+    } else body += text(450, 254, options.zh ? '达成率未定义' : 'Attainment undefined', 'middle')
+    for (const [x, label, entry] of [
+      [270, aLabel, actual],
+      [630, tLabel, target]
+    ] as const) {
+      body += mark(
+        entry.id,
+        text(x, 276, label, 'middle', muted) +
+          text(x, 298, displayValue(entry.value) + ' ' + spec.unit, 'middle'),
+        label + ' · ' + entry.exact + ' ' + spec.unit
+      )
+    }
+    return [svg(body, 323)]
+  }
   const points = spec.points
   if (!points.length) return []
   if (['scatter', 'bubble'].includes(spec.kind)) {
@@ -239,42 +410,66 @@ export function renderStudyCharts(
     return [svg(body, 345)]
   }
   if (spec.kind === 'line') {
-    const time = points.every((p) => p.time)
-    const xValues = points.map((p, i) => (time ? Date.parse(p.time!) : i))
-    const sx = scale(xValues, 90, 825, false)
-    const sy = scale(
-      points.map((p) => numeric(p.valueId)),
-      245,
-      30
-    )
-    let body = ticks(sy.min, sy.max)
-      .map((n) => line(90, sy.f(n), 825, sy.f(n)) + text(80, sy.f(n) + 4, tick(n), 'end', muted))
+    const horizontal = viewLinePositions(view)
+    const scale = makeViewAxis(points.map((point) => value(point.valueId)!.value))
+    if (!scale) return []
+    const x = (index: number) => 90 + horizontal[index] * 735
+    const y = (position: number) => 245 - position * 215
+    const groups = new Map<string, number[]>()
+    points.forEach((point, index) => {
+      const series = point.series ?? ''
+      const group = groups.get(series)
+      if (group) group.push(index)
+      else groups.set(series, [index])
+    })
+    const seriesNames = [...groups.keys()]
+    let body = scale.ticks
+      .map(
+        ({ label, position }) =>
+          line(90, y(position), 825, y(position)) +
+          text(80, y(position) + 4, viewAxisLabel(label), 'end', muted)
+      )
       .join('')
-    let segment: string[] = []
-    const draw = () => {
-      if (segment.length > 1)
-        body += `<polyline points="${segment.join(' ')}" stroke="${palette[0]}" stroke-width="2.5" fill="none"/>`
-      segment = []
+    for (const [seriesIndex, name] of seriesNames.entries()) {
+      const indices = groups.get(name)!
+      const color = palette[seriesIndex % palette.length]
+      const role = spec.seriesRoles?.[name]
+      body += lineSegments(
+        indices.map((index) => points[index]),
+        (i) => {
+          const index = indices[i]
+          return x(index) + ',' + y(scale.positions[index])
+        }
+      )
+        .filter((segment) => segment.length > 1)
+        .map(
+          (segment) =>
+            '<polyline points="' +
+            segment.join(' ') +
+            '" stroke="' +
+            color +
+            '" stroke-width="2.5" fill="none"' +
+            (role ? ' data-series-role="' + role + '"' : '') +
+            (role === 'target' ? ' stroke-dasharray="5 4"' : '') +
+            '/>'
+        )
+        .join('')
+      for (const index of indices)
+        body += mark(
+          points[index].valueId,
+          '<circle cx="' +
+            x(index) +
+            '" cy="' +
+            y(scale.positions[index]) +
+            '" r="4" fill="' +
+            color +
+            '"/>',
+          title(points[index])
+        )
     }
     points.forEach((p, i) => {
-      if (p.breakBefore) draw()
-      segment.push(`${sx.f(xValues[i])},${sy.f(numeric(p.valueId))}`)
-    })
-    draw()
-    points.forEach((p, i) => {
-      body += mark(
-        p.valueId,
-        `<circle cx="${sx.f(xValues[i])}" cy="${sy.f(numeric(p.valueId))}" r="4" fill="${palette[0]}"/>`,
-        title(p)
-      )
       if (points.length <= 8 || i === 0 || i === points.length - 1)
-        body += text(
-          sx.f(xValues[i]),
-          271,
-          Array.from(p.label).slice(0, 14).join(''),
-          'middle',
-          muted
-        )
+        body += text(x(i), 271, Array.from(p.label).slice(0, 14).join(''), 'middle', muted)
     })
     return [svg(body + text(90, 18, spec.yLabel) + text(825, 311, spec.xLabel, 'end'))]
   }

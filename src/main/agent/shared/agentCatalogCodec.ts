@@ -41,9 +41,14 @@ export class AgentUnavailableError extends Error {
     readonly agentId: string,
     readonly reason: AgentUnavailableReason,
     readonly kind?: string,
-    readonly field?: 'agent_type' | 'source' | 'config_json' | 'state_json'
+    readonly field?: 'agent_type' | 'source' | 'config_json' | 'state_json',
+    readonly detail?: string
   ) {
-    super(`Agent "${agentId}" is unavailable: ${reason}`)
+    super(
+      detail
+        ? `Agent "${agentId}" is unavailable (${reason}): ${detail}`
+        : `Agent "${agentId}" is unavailable: ${reason}`
+    )
     this.name = 'AgentUnavailableError'
   }
 }

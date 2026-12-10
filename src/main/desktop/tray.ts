@@ -1,6 +1,7 @@
 import { Tray, Menu, app, nativeImage, NativeImage } from 'electron'
 import * as path from 'path'
 import { getContextMenuLabels } from '@shared/i18n'
+import { PRODUCT_NAME } from '@shared/productIdentity'
 import type { IWindowPresenter } from '@shared/types/desktop'
 import type { DesktopSettings } from './settings'
 
@@ -35,7 +36,7 @@ export class TrayPresenter {
     }
 
     this.tray = new Tray(image)
-    this.tray.setToolTip('DeepChat')
+    this.tray.setToolTip(PRODUCT_NAME)
 
     // 获取当前系统语言
     const locale = this.settings.getLanguage()

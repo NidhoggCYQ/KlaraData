@@ -3,6 +3,10 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { DatabaseConnectionProvider } from '@/data/databaseConnection'
 import type { AnalysisService } from '../service'
+import type { AnalysisArtifactQuery } from '@shared/analysisArtifacts'
+import { analysisMaterialPath } from '../materialStore'
+import { listAnalysisArtifacts } from '../artifacts'
+import { buildReportEvidenceBundle } from './evidenceBundle'
 import { AnalysisReportsTable } from '../data/analysisReports'
 import { AnalysisError } from '../errors'
 import {
@@ -77,15 +81,90 @@ export class AnalysisReportService {
     this.analysis.get(taskId)
     return this.table.list(taskId)
   }
-  private async readChecked(filePath: string, hash: string, limit: number): Promise<Buffer> {
+  artifacts(input: AnalysisArtifactQuery) {
+    return listAnalysisArtifacts(
+      this.connection.getDatabase(),
+      this.table.list(),
+      (record) => this.filePath(record, 'pdf'),
+      input,
+      (taskId, id) => analysisMaterialPath(path.dirname(this.root), taskId, id)
+    )
+  }
+  private frozenSnapshot(record: ReportRecord, bytes: Buffer) {
+    const snapshot = ReportSnapshotSchema.parse(JSON.parse(bytes.toString('utf8')))
+    validateReportSnapshot(snapshot)
+    if (
+      snapshot.task.id !== record.taskId ||
+      snapshot.answer.id !== record.answer.id ||
+      snapshot.answer.kind !== record.answer.kind ||
+      snapshot.answer.candidateHash !== record.answer.candidateHash
+    )
+      throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+    return snapshot
+  }
+  private readyRecord(taskId: string, reportId: string) {
+    this.analysis.get(taskId)
+    const record = this.table.get(taskId, reportId)
+    if (record.status !== 'ready') throw new AnalysisError('REPORT_RENDER_FAILED')
+    return record
+  }
+  bundleName(taskId: string, reportId: string) {
+    return reportFilename(this.readyRecord(taskId, reportId).options.title, '-evidence.zip')
+  }
+  async evidenceBundle(taskId: string, reportId: string) {
+    const record = this.readyRecord(taskId, reportId)
+    const pdfHash = record.attempts.at(-1)?.sha256
+    if (!pdfHash) throw new AnalysisError('REPORT_FILE_MISSING')
+    const [pdf, evidence] = await Promise.all([
+      this.readChecked(this.filePath(record, 'pdf'), pdfHash, 50 * 1024 * 1024),
+      this.readChecked(this.filePath(record, 'snapshot'), record.snapshotHash, 32 * 1024 * 1024)
+    ])
+    return buildReportEvidenceBundle(record, this.frozenSnapshot(record, evidence), pdf, evidence)
+  }
+  async contents(taskId: string, reportId: string) {
+    const record = this.readyRecord(taskId, reportId)
+    const bytes = await this.readChecked(
+      this.filePath(record, 'snapshot'),
+      record.snapshotHash,
+      32 * 1024 * 1024
+    )
+    return { body: this.frozenSnapshot(record, bytes).body ?? null }
+  }
+  async verifyIntegrity(taskId: string, reportId: string, signal: AbortSignal) {
+    const record = this.readyRecord(taskId, reportId)
+    const pdfHash = record.attempts.at(-1)?.sha256
+    if (!pdfHash) throw new AnalysisError('REPORT_FILE_MISSING')
+    await this.readChecked(this.filePath(record, 'pdf'), pdfHash, 50 * 1024 * 1024, signal)
+    const evidence = await this.readChecked(
+      this.filePath(record, 'snapshot'),
+      record.snapshotHash,
+      32 * 1024 * 1024,
+      signal
+    )
     try {
+      this.frozenSnapshot(record, evidence)
+    } catch {
+      throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+    }
+    await this.readChecked(this.filePath(record, 'html'), record.htmlHash, 8 * 1024 * 1024, signal)
+  }
+  private async readChecked(
+    filePath: string,
+    hash: string,
+    limit: number,
+    signal?: AbortSignal
+  ): Promise<Buffer> {
+    try {
+      signal?.throwIfAborted()
       const info = await stat(filePath)
       if (!info.isFile()) throw new AnalysisError('REPORT_FILE_MISSING')
       if (info.size > limit) throw new AnalysisError('REPORT_LIMIT')
-      const bytes = await readFile(filePath)
+      const bytes = await readFile(filePath, { signal })
+      signal?.throwIfAborted()
       if (reportHash(bytes) !== hash) throw new AnalysisError('REPORT_FILE_CHANGED')
       return bytes
     } catch (error) {
+      signal?.throwIfAborted()
       if (error instanceof AnalysisError) throw error
       throw new AnalysisError('REPORT_FILE_MISSING')
     }
@@ -117,10 +196,19 @@ export class AnalysisReportService {
     this.creating.add(taskId)
     try {
       const options = ReportOptionsSchema.parse(input.options)
+      const normalizedOptions: ReportOptions =
+        options.template && options.template !== 'standard'
+          ? options
+          : { format: options.format, locale: options.locale, title: options.title }
       const task = this.analysis.get(taskId)
-      const snapshot = freezeReportAnswer(task, input.answer)
+      const snapshot = freezeReportAnswer(task, input.answer, input.body)
       const cacheKey = reportHash(
-        JSON.stringify({ answer: input.answer, options, renderer: REPORT_RENDERER_VERSION })
+        JSON.stringify({
+          answer: input.answer,
+          options: normalizedOptions,
+          renderer: REPORT_RENDERER_VERSION,
+          body: snapshot.body
+        })
       )
       const existing = this.table.findId(input.requestId)
       if (existing) {
@@ -272,14 +360,7 @@ export class AnalysisReportService {
         record.snapshotHash,
         32 * 1024 * 1024
       )
-      const snapshot = ReportSnapshotSchema.parse(JSON.parse(snapshotBytes.toString('utf8')))
-      validateReportSnapshot(snapshot)
-      if (
-        snapshot.task.id !== record.taskId ||
-        snapshot.answer.id !== record.answer.id ||
-        snapshot.answer.candidateHash !== record.answer.candidateHash
-      )
-        throw new AnalysisError('REPORT_INVALID_SNAPSHOT')
+      const snapshot = this.frozenSnapshot(record, snapshotBytes)
       await this.readChecked(this.filePath(record, 'html'), record.htmlHash, 8 * 1024 * 1024)
       this.check(signal)
       const result = await this.renderer.render({

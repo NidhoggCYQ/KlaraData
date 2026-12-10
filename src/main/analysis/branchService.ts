@@ -72,7 +72,25 @@ export class AnalysisBranchService {
     const runs = parent.runs.filter((r) => includeRuns.has(r.id))
     const turns = parent.turns.filter((t) => includeTurns.has(t.id))
     const sources = new Map(parent.sources.filter((s) => before(s.boundAt)).map((s) => [s.id, s]))
-    for (const run of runs) sources.set(run.source.id, run.source)
+    for (const run of runs) {
+      sources.set(run.source.id, run.source)
+      if (run.metric?.baselineSource)
+        sources.set(run.metric.baselineSource.id, run.metric.baselineSource)
+    }
+    const metrics = parent.metrics
+      ?.map((entry) => ({
+        ...entry,
+        versions: entry.versions.filter(
+          (revision) =>
+            before(revision.createdAt) ||
+            runs.some(
+              (run) =>
+                run.metric?.metricId === entry.id &&
+                run.metric.revision.version === revision.version
+            )
+        )
+      }))
+      .filter((entry) => entry.versions.length)
     for (const context of inherited) {
       const id = context.reference?.selector.sourceId
       const source = parent.sources.find((s) => s.id === id)
@@ -90,6 +108,13 @@ export class AnalysisBranchService {
       sources: [...sources.values()],
       runs,
       turns,
+      metrics,
+      materials: undefined,
+      businessGraphs: parent.businessGraphs?.filter(
+        (graph) =>
+          before(graph.createdAt) &&
+          graph.nodes.every((node) => !node.reference || includeRuns.has(node.reference.runId))
+      ),
       branch: {
         taskId: sourceTaskId,
         sessionId: sourceSessionId,
@@ -98,7 +123,7 @@ export class AnalysisBranchService {
         requiresReconnection:
           inherited.some((c) => !!c.reference?.selector.targetId) ||
           [...sources.values()].some(
-            (s) => !!s.origin && ['mysql', 'powerbi'].includes(s.origin.kind)
+            (s) => !!s.origin && ['mysql', 'postgres', 'powerbi'].includes(s.origin.kind)
           )
       }
     })

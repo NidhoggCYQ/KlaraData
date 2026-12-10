@@ -28,7 +28,7 @@ import { UpgradeService } from '@/upgrade'
 
 describe('replica product isolation', () => {
   it('uses independent product and profile namespaces', () => {
-    expect(PRODUCT_NAME).toBe('SemaPath Replica')
+    expect(PRODUCT_NAME).toBe('KlaraData')
     expect(PRODUCT_APP_ID).not.toBe('com.wefonk.deepchat')
     expect(getProductUserDataPath(path.resolve('app-data'))).toBe(
       path.resolve('app-data', 'SemaPathReplicaDev')

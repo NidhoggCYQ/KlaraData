@@ -539,10 +539,116 @@ describe('Nine methods: full-data calculations and provenance', () => {
     ).toThrow('METHOD_DATA_LIMIT')
   })
 })
-describe('All fourteen chart types and frozen published reports', () => {
-  it('renders all fourteen types from real calculated values, with safe evidence links and full frozen results', () => {
+describe('Advanced charts: recorded rules and exact evidence', () => {
+  it('uses competition rankings and retains missing-period gaps by entity', async () => {
+    loaded = await fixture([
+      rows[0],
+      ['1', '2026-01-01', '东', '', '9007199254740993'],
+      ['2', '2026-01-01', '南', '', '9007199254740993'],
+      ['3', '2026-01-01', '北', '', '9007199254740992'],
+      ['4', '2026-02-01', '南', '', 8],
+      ['5', '2026-03-01', '东', '', 12],
+      ['6', '2026-03-01', '南', '', 8]
+    ])
+    const result = run(
+      { method: 'cycle-analysis', chart: 'rank_change', interval: 'month', seriesBy: 'C' },
+      { groupBy: 'B' }
+    )
+    const chart = result.study!.charts[0]
+    expect(chart.rankTies).toBe('competition')
+    expect(chart.points.slice(0, 3).map((p) => metric(result, p.rankId!).value)).toEqual([
+      '1',
+      '1',
+      '3'
+    ])
+    expect(chart.points.find((p) => p.label === '2026-03' && p.series === '东')?.breakBefore).toBe(
+      true
+    )
+    expect(chart.points.find((p) => p.label === '2026-03' && p.series === '南')?.breakBefore).toBe(
+      false
+    )
+    expect(metric(result, chart.points[0].rankId!).inputs).toEqual(
+      expect.arrayContaining([expect.objectContaining({ cell: 'E4', value: '9007199254740992' })])
+    )
+    expect(renderStudyCharts(chart, result.values).join('')).toContain('9007199254740993')
+  })
+
+  it.each([
+    { data: [['东', '南', 0]], cause: '没有正流量' },
+    {
+      data: [
+        ['东', '南', 2],
+        ['东', '', 3]
+      ],
+      cause: '1 条记录缺少来源或去向'
+    },
+    {
+      data: [
+        ['东', '南', 5],
+        ['东', '南', 'NaN']
+      ],
+      cause: '1 条缺少有效流量'
+    },
+    {
+      data: [
+        ['东', '南', 5],
+        ['东', '南', -2]
+      ],
+      cause: '1 条为负流量'
+    },
+    {
+      data: [
+        ['东', '南', 3],
+        ['南', '东', 2]
+      ],
+      cause: '流向包含环'
+    }
+  ])('retains the full Sankey table and reports $cause', async ({ data, cause }) => {
+    loaded = await fixture([
+      rows[0],
+      ...data.map(([from, to, value], index) => [String(index), '', from, to, value])
+    ])
+    const result = run({ method: 'structure-analysis', chart: 'sankey', seriesBy: 'D' })
+    const chart = result.study!.charts[0]
+    expect(chart.note.zh).toContain(cause)
+    expect(renderStudyCharts(chart, result.values)).toEqual([])
+    expect(
+      result
+        .study!.rows.flatMap((row) => metric(result, row.values.records).inputs)
+        .filter((value) => value.cell.startsWith('E'))
+        .map((value) => value.value)
+    ).toEqual(data.map((row) => String(row[2])))
+  })
+
+  it('keeps the original amount and target inspectable with an undefined zero-target rate', async () => {
+    loaded = await fixture([
+      rows[0],
+      ['1', '', '东', '渠道', '9007199254740993', 0],
+      ['2', '', '南', '渠道', '0.0000000001', 0]
+    ])
+    const result = run({ method: 'metric-decomposition', chart: 'gauge', secondMeasure: 'F' })
+    const chart = result.study!.charts[0]
+    expect(chart.gauge?.rateId).toBeUndefined()
+    expect(metric(result, chart.gauge!.actualId).exact).toBe('9007199254740993.0000000001')
+    expect(metric(result, chart.gauge!.targetId).exact).toBe('0')
+    const svg = renderStudyCharts(chart, result.values, { zh: true }).join('')
+    expect(svg).toContain('达成率未定义')
+    expect(svg).toContain('9007199254740993.0000000001')
+    expect(svg).toContain('100%')
+    expect(svg).not.toMatch(/NaN|Infinity/)
+  })
+})
+
+describe('All chart types and frozen published reports', () => {
+  it('renders all supported types from real calculated values, with safe evidence links and full frozen results', () => {
     const runs = [
       run({ method: 'cycle-analysis', chart: 'line', interval: 'month' }, { groupBy: 'B' }),
+      run(
+        { method: 'cycle-analysis', chart: 'rank_change', interval: 'month', seriesBy: 'C' },
+        { groupBy: 'B' }
+      ),
+      run({ method: 'structure-analysis', chart: 'sankey', seriesBy: 'D' }, { measure: 'F' }),
+      run({ method: 'metric-decomposition', chart: 'gauge', secondMeasure: 'F' }),
       run({ method: 'structure-analysis', chart: 'pie' }),
       run({ method: 'structure-analysis', chart: 'stacked', seriesBy: 'D' }),
       run({ method: 'stratification-analysis', chart: 'boxplot' }),

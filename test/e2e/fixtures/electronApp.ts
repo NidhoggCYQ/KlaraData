@@ -91,7 +91,7 @@ export type ElectronAppInstance = {
 
 type ElectronFixtures = {
   app: ElectronAppInstance
-  launchApp: () => Promise<ElectronAppInstance>
+  launchApp: (restoredProfile?: string) => Promise<ElectronAppInstance>
 }
 
 const resolvePackagedExecutable = (): string => {
@@ -274,7 +274,9 @@ export const test = base.extend<ElectronFixtures>({
       })
     }
 
-    const launchApp = async (): Promise<ElectronAppInstance> => {
+    const launchApp = async (restoredProfile?: string): Promise<ElectronAppInstance> => {
+      const launchProfile = restoredProfile ?? userDataDir
+      if (restoredProfile) seedE2eUserDataDir(launchProfile)
       launchCount += 1
       const currentLaunch = launchCount
       const packaged = process.env.DEEPCHAT_E2E_APP_MODE === 'packaged'
@@ -313,9 +315,9 @@ export const test = base.extend<ElectronFixtures>({
                 ].join(process.platform === 'win32' ? ';' : ':')
               }
             : {}),
-          DEEPCHAT_E2E_USER_DATA_DIR: userDataDir,
+          DEEPCHAT_E2E_USER_DATA_DIR: launchProfile,
           SEMAPATH_E2E_BACKGROUND: '1',
-          SEMAPATH_REPLICA_HOME: join(userDataDir, 'replica-home')
+          SEMAPATH_REPLICA_HOME: join(launchProfile, 'replica-home')
         },
         timeout: 120_000
       })
@@ -324,8 +326,8 @@ export const test = base.extend<ElectronFixtures>({
       const app: ElectronAppInstance = {
         electronApp,
         page: undefined as unknown as Page,
-        userDataDir,
-        ownsUserDataDir,
+        userDataDir: launchProfile,
+        ownsUserDataDir: !restoredProfile && ownsUserDataDir,
         consoleLogs,
         pageErrors,
         close: () => {

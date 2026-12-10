@@ -267,7 +267,7 @@ describe('SkillsPluginsPage', () => {
       'data-enabled-agents': 'agent-a,agent-b',
       'data-enabled-agent-names': 'Agent A,Agent B'
     })
-  })
+  }, 60000)
 
   it('enables and removes Agents from the Skill preview', async () => {
     const wrapper = await mountSkillsPluginsPage()

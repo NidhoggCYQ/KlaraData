@@ -1,6 +1,6 @@
 {
   "input": {
-    "placeholder": "Ask DeepChat anything, {'@'} to mention files, / for commands",
+    "placeholder": "Describe a problem or assign a task; use {'@'} to reference files",
     "fileArea": "File Area",
     "inputArea": "Input Area",
     "functionSwitch": "Function Switch",
@@ -89,7 +89,14 @@
     "fileUploadFailedMore": " and {count} more",
     "unnamedFile": "unnamed file",
     "audioInputUnsupportedTitle": "Current model does not support audio attachments",
-    "audioInputUnsupportedDescription": "Model {model} does not support audio input. Ignored {count} audio attachment(s)."
+    "audioInputUnsupportedDescription": "Model {model} does not support audio input. Ignored {count} audio attachment(s).",
+    "fileUploadReason": {
+      "empty": "file is empty",
+      "tooLarge": "exceeds the 30MB attachment size limit",
+      "unsupported": "unsupported file type",
+      "corrupted": "file is corrupted or invalid",
+      "unreadable": "file is missing or unreadable"
+    }
   },
   "messageReceipt": {
     "unread": "Unread",
@@ -430,7 +437,9 @@
     }
   },
   "newThread": {
-    "title": "Build and explore"
+    "title": "Hand it over, let's get it done together.",
+    "subtitle": "Discuss ideas, work with files, or uncover answers from your data.",
+    "footerHint": "Start a conversation directly, or attach files and connect data."
   },
   "floatingWidget": {
     "title": "Task Overview",

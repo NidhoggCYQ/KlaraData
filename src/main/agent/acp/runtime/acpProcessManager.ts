@@ -131,14 +131,6 @@ interface NpxCacheRepairResult {
   movedTo?: string
 }
 
-/**
- * Check if running in Electron environment.
- * Reference: @modelcontextprotocol/sdk/client/stdio.js
- */
-function isElectron(): boolean {
-  return 'type' in process
-}
-
 interface PermissionResolverEntry {
   agentId: string
   resolver: PermissionResolver
@@ -1845,7 +1837,7 @@ export class AcpProcessManager implements AgentProcessManager<AcpProcessHandle, 
       cwd: launch.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
-      windowsHide: process.platform === 'win32' && isElectron()
+      windowsHide: true
     }) as ChildProcessWithoutNullStreams
 
     console.info(`[ACP] Process spawned successfully for agent ${agent.id}, PID: ${child.pid}`)
@@ -2372,7 +2364,10 @@ export class AcpProcessManager implements AgentProcessManager<AcpProcessHandle, 
     if (pid) {
       if (process.platform === 'win32') {
         try {
-          spawn('taskkill', ['/PID', `${pid}`, '/T', '/F'], { stdio: 'ignore' })
+          spawn('taskkill', ['/PID', `${pid}`, '/T', '/F'], {
+            stdio: 'ignore',
+            windowsHide: true
+          })
         } catch (error) {
           console.warn(`[ACP] Failed to taskkill process ${pid} (${reason ?? 'unknown'}):`, error)
         }

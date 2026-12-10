@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { createRouteMap, requireRendererCaller } from '@/routes/routeRegistry'
 import {
+  analysisArtifactsListRoute,
   analysisReportsListRoute,
+  analysisReportsContentsRoute,
   analysisReportsCreateRoute,
   analysisReportsRetryRoute,
   analysisReportsCancelRoute,
@@ -18,8 +20,18 @@ import type { AnalysisReportService } from './service'
 export function createAnalysisReportRoutes(service: AnalysisReportService) {
   return createRouteMap([
     [
+      analysisArtifactsListRoute.name,
+      handle(analysisArtifactsListRoute.input, (input) => service.artifacts(input))
+    ],
+    [
       analysisReportsListRoute.name,
       handle(analysisReportsListRoute.input, ({ taskId }) => service.list(taskId))
+    ],
+    [
+      analysisReportsContentsRoute.name,
+      handle(analysisReportsContentsRoute.input, ({ taskId, reportId }) =>
+        service.contents(taskId, reportId)
+      )
     ],
     [
       analysisReportsCreateRoute.name,
@@ -58,15 +70,22 @@ export function createAnalysisReportRoutes(service: AnalysisReportService) {
     [
       analysisReportsSaveRoute.name,
       handle(analysisReportsSaveRoute.input, async (input, context) => {
-        const initial = await service.verifiedFile(input.taskId, input.reportId, input.kind)
+        const { taskId, reportId, kind } = input
+        const labels = {
+          pdf: { name: 'PDF', extension: 'pdf' },
+          evidence: { name: 'Evidence JSON', extension: 'json' },
+          bundle: { name: 'Evidence ZIP', extension: 'zip' }
+        }
+        const { name, extension } = labels[kind]
+        const filename =
+          kind === 'bundle'
+            ? service.bundleName(taskId, reportId)
+            : (await service.verifiedFile(taskId, reportId, kind)).name
         const caller = requireRendererCaller(context)
         const window = caller.windowId == null ? null : BrowserWindow.fromId(caller.windowId)
-        const extension = input.kind === 'pdf' ? 'pdf' : 'json'
         const options = {
-          defaultPath: path.join(app.getPath('documents'), initial.name),
-          filters: [
-            { name: input.kind === 'pdf' ? 'PDF' : 'Evidence JSON', extensions: [extension] }
-          ]
+          defaultPath: path.join(app.getPath('documents'), filename),
+          filters: [{ name, extensions: [extension] }]
         }
         const result = window
           ? await dialog.showSaveDialog(window, options)
@@ -74,8 +93,12 @@ export function createAnalysisReportRoutes(service: AnalysisReportService) {
         if (result.canceled || !result.filePath) return null
         if (!result.filePath.toLowerCase().endsWith('.' + extension))
           throw new AnalysisError('REPORT_SAVE_FAILED')
-        const file = await service.verifiedFile(input.taskId, input.reportId, input.kind)
-        if (path.resolve(result.filePath) === path.resolve(file.path)) return result.filePath
+        const file =
+          kind === 'bundle'
+            ? { bytes: await service.evidenceBundle(taskId, reportId) }
+            : await service.verifiedFile(taskId, reportId, kind)
+        if ('path' in file && path.resolve(result.filePath) === path.resolve(file.path))
+          return result.filePath
         const temporary = path.join(path.dirname(result.filePath), `.semapath-${randomUUID()}.tmp`)
         try {
           await writeFile(temporary, file.bytes, { flag: 'wx' })

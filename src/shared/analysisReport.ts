@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FrozenReportBodySchema, ReportBodySchema } from './analysisReportBody'
 import { ChartKindSchema } from './analysisStudy'
 import { AnalysisFrameSchema } from './analysisFramework'
 import {
@@ -10,12 +11,16 @@ import {
   NaturalContextSchema
 } from './analysis'
 
-export const REPORT_RENDERER_VERSION = 'analysis-report/7' as const
+export const REPORT_RENDERER_VERSION = 'analysis-report/11' as const
+export const REPORT_TEMPLATES = ['standard', 'executive', 'analytical', 'compact'] as const
+export const ReportTemplateSchema = z.enum(REPORT_TEMPLATES)
+export type ReportTemplate = z.infer<typeof ReportTemplateSchema>
 export const ReportOptionsSchema = z
   .object({
     format: z.enum(['a4', 'slides']),
     locale: z.enum(['zh-CN', 'en-US']),
-    title: z.string().trim().min(1).max(160)
+    title: z.string().trim().min(1).max(160),
+    template: ReportTemplateSchema.optional()
   })
   .strict()
 export const ReportAnswerSchema = z
@@ -29,9 +34,12 @@ export const ReportCreateSchema = z
   .object({
     requestId: z.string().uuid(),
     answer: ReportAnswerSchema,
-    options: ReportOptionsSchema
+    options: ReportOptionsSchema,
+    body: ReportBodySchema.optional()
   })
   .strict()
+export const ReportExportKindSchema = z.enum(['pdf', 'evidence', 'bundle'])
+export type ReportExportKind = z.infer<typeof ReportExportKindSchema>
 export const ReportStatusSchema = z.enum([
   'rendering',
   'ready',
@@ -63,6 +71,10 @@ export const ReportRecordSchema = z.object({
     'analysis-report/4',
     'analysis-report/5',
     'analysis-report/6',
+    'analysis-report/7',
+    'analysis-report/8',
+    'analysis-report/9',
+    'analysis-report/10',
     REPORT_RENDERER_VERSION
   ]),
   cacheKey: z.string(),
@@ -80,8 +92,13 @@ export const ReportViewSchema = z.object({
   limit: z.number().int().min(1).max(20).optional(),
   direction: z.enum(['ascending', 'descending']).optional()
 })
+const ReportSourceSchema = AnalysisSourceSchema.omit({ path: true, boundAt: true })
 export const ReportRunSchema = AnalysisRunSchema.extend({
-  source: AnalysisSourceSchema.omit({ path: true, boundAt: true })
+  source: ReportSourceSchema,
+  metric: AnalysisRunSchema.shape.metric
+    .unwrap()
+    .extend({ baselineSource: ReportSourceSchema.optional() })
+    .optional()
 })
 export const ReportSnapshotSchema = z.object({
   version: z.literal(1),
@@ -95,6 +112,7 @@ export const ReportSnapshotSchema = z.object({
   runs: z.array(ReportRunSchema).min(1).max(6),
   views: z.array(ReportViewSchema).min(1).max(8),
   derived: z.array(NaturalDerivedSchema),
+  body: FrozenReportBodySchema.optional(),
   framework: AnalysisFrameSchema.optional(),
   queryRuns: z
     .array(z.object({ key: z.string(), runId: z.string() }))
@@ -114,6 +132,7 @@ export const ReportSnapshotSchema = z.object({
     .max(12)
     .optional()
 })
+export const ReportContentsSchema = z.object({ body: FrozenReportBodySchema.nullable() })
 export type ReportOptions = z.infer<typeof ReportOptionsSchema>
 export type ReportAnswer = z.infer<typeof ReportAnswerSchema>
 export type ReportCreate = z.infer<typeof ReportCreateSchema>

@@ -24,12 +24,13 @@ const figures = computed(() =>
   selected.value
     ? renderStudyCharts(selected.value, props.run.values, {
         dark: theme.isDark,
+        zh: locale.value.startsWith('zh'),
         label: t(`analysis.methods.charts.${kind.value}`)
       })
     : []
 )
 const byId = computed(() => new Map(props.run.values.map((value) => [value.id, value])))
-function select(event: MouseEvent) {
+function select(event: MouseEvent | KeyboardEvent) {
   const target = (event.target as Element).closest('[data-value-id]')
   if (target) {
     event.preventDefault()
@@ -76,13 +77,17 @@ function select(event: MouseEvent) {
         </dd>
       </div>
     </dl>
-    <div v-if="kind !== 'table'" class="method-figures" @click="select">
+    <div v-if="kind !== 'table'" class="method-figures" @click="select" @keydown.space="select">
       <figure v-for="(figure, index) in figures" :key="index">
         <div class="method-svg" v-html="figure" />
         <figcaption>{{ selected ? text(selected.note) : '' }}</figcaption>
       </figure>
       <p v-if="!figures.length" class="analysis-notice">
-        {{ t('analysis.natural.dataOnlyChart') }}
+        {{
+          selected && text(selected.note)
+            ? text(selected.note)
+            : t('analysis.natural.dataOnlyChart')
+        }}
       </p>
     </div>
     <div class="analysis-table-wrap">
@@ -191,6 +196,9 @@ function select(event: MouseEvent) {
 .method-svg :deep(a) {
   cursor: pointer;
   outline-offset: 2px;
+}
+.method-svg :deep(a:focus-visible) {
+  outline: 2px solid var(--analysis-blue);
 }
 .method-figures figcaption {
   font-size: 12px;

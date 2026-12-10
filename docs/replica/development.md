@@ -1,16 +1,16 @@
 # 本地开发
 
 工程基线：DeepChat v1.1.1，提交 ca75acfdc680fa3d0a2bbde13575fa711d08a3bd。
-目标基线：SemaPath 0.2.19 Windows x64。当前已完成工程隔离与第一条 Excel 业务链路，尚未完成原版全部功能复刻。
+当前对标基线为 SemaPath 0.2.29 Windows x64。本项目当前公开预览版为 0.1.0-beta.1。
 
 ## 目录与工具链
 
-开发源码位于桌面总目录中的 app 子目录。源码仓库保留上游历史和许可证，开发分支为 codex/semapath-replica。
+开发源码位于桌面的 `SemaPath复刻开发工作区\app`。源码仓库保留上游历史和许可证，开发分支为 `codex/semapath-replica`。
 运行缓存、下载、Node/pnpm 工具链、包存储、日志、测试数据与开发用户配置放在当前缓存工作区的 SemaPath开发缓存 下。源码中不包含本机凭据。
 
 运行 scripts/replica.ps1 时会配置进程级 PATH，不修改系统 Node/pnpm。使用 Node 24.18.0 和 pnpm 10.34.5。
 可用 SEMAPATH_DEV_CACHE 指定其他缓存绝对路径；其中应具有 toolchains/node-v24.18.0/node.exe 与 toolchains/pnpm-10.34.5/node_modules/pnpm/bin/pnpm.cjs。
-本机初次引导将原版随包 Node 的只读副本放入缓存，再从 npm 获取固定 pnpm；后续启动使用缓存副本，不依赖改动原版文件。
+本机默认缓存位置为 `%USERPROFILE%\Documents\ChatGPT\sp数据分析应用开发\SemaPath开发缓存`。使用 PowerShell 启动脚本时，旧缓存目录仍可作为回退，也可以通过 `-CacheRoot` 显式选择缓存。
 
 ## 命令
 
@@ -70,7 +70,7 @@ Windows CLI 测试以及新增的独立目录/不覆盖其它命令用例单独�
 
 ## Excel 开发版入口
 
-总目录的启动开发版.cmd 调用 scripts/replica.ps1 start，通过 electron-vite preview --skipBuild 打开现有构建；缺少构建时会提示先执行 build，不在每次启动时重新编译。可用 scripts/replica.ps1 sample 生成独立合成样例（已有同名文件不会被覆盖）。
+双击总目录的 `启动开发版.cmd` 可打开已构建的开发版。首次准备或移动缓存后，通过 `scripts/replica.ps1 doctor` 核对固定工具链，再用 `install` 重新生成指向当前缓存的依赖链接。使用 `sample` 可生成独立合成样例。
 
 只修改主进程时可用 build-main，只修改界面时可用 build-ui；最终交付仍需要类型、格式、i18n、静态与相关行为检查。
 

@@ -239,6 +239,7 @@ export class OllamaProvider extends BaseLLMProvider {
               {
                 timeout: OLLAMA_LIST_TIMEOUT_MS,
                 maxBuffer: 1024 * 1024,
+                windowsHide: true,
                 env: {
                   ...process.env,
                   OLLAMA_HOST: sdkHost

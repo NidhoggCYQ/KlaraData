@@ -181,7 +181,7 @@ try {
     if (args.platform) buildArgs.push('--platform', args.platform)
     if (args.arch) buildArgs.push('--arch', args.arch)
     if (args.purpose) buildArgs.push('--purpose', args.purpose)
-    execFileSync('node', buildArgs, { stdio: 'inherit' })
+    execFileSync(process.execPath, buildArgs, { stdio: 'inherit', windowsHide: true })
   }
 
   if (args.action === 'bundle' && args.name === 'cua') {
@@ -198,7 +198,7 @@ try {
   if (args.action === 'bundle') pkgArgs.push('--out', path.resolve('build/bundled-plugins'))
   pkgArgs.push(pluginDir)
 
-  execFileSync('node', pkgArgs, { stdio: 'inherit' })
+  execFileSync(process.execPath, pkgArgs, { stdio: 'inherit', windowsHide: true })
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)

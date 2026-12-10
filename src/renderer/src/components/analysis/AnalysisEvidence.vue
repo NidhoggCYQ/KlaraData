@@ -47,6 +47,10 @@ const category = (value: AnalysisRun['values'][number]) =>
       {{ t('analysis.framework.inputRowsNotice') }}
     </p>
     <DataOrigin v-if="run.source.origin" :origin="run.source.origin" />
+    <DataOrigin
+      v-if="run.metric?.baselineSource?.origin && run.metric.baselineSource.id !== run.source.id"
+      :origin="run.metric.baselineSource.origin"
+    />
     <dl class="evidence-facts">
       <div>
         <dt>{{ t('analysis.value') }}</dt>
@@ -168,9 +172,14 @@ const category = (value: AnalysisRun['values'][number]) =>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="input in inputs" :key="`${input.row}:${input.cell}`">
+          <tr v-for="input in inputs" :key="`${input.side ?? ''}:${input.row}:${input.cell}`">
             <td>{{ input.row }}</td>
-            <td>{{ input.cell }}</td>
+            <td>
+              <template v-if="run.metric">
+                {{ (input.side === 'baseline' ? run.metric.baselineSource : run.source)?.name }} ·
+                {{ run.metric[input.side ?? 'current']?.binding.sheet }}! </template
+              >{{ input.cell }}
+            </td>
             <td>{{ input.value }}</td>
             <td v-if="inputs.some((item) => item.origin?.length)">
               <p

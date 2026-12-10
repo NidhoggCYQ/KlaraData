@@ -381,12 +381,12 @@ async function collectRelativeSourceFiles(relativeRoots) {
 }
 
 async function getHeadCommit() {
-  const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: ROOT })
+  const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { windowsHide: true, cwd: ROOT })
   return stdout.trim()
 }
 
 async function getRelevantDirtyFiles(relativeRoots) {
-  const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1', '--untracked-files=all'], {
+  const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1', '--untracked-files=all'], { windowsHide: true,
     cwd: ROOT
   })
   const candidates = stdout

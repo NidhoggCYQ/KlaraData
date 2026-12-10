@@ -2,6 +2,7 @@ import { app } from 'electron'
 import type { DatabaseRepairReport } from '@shared/types/databaseSchema'
 import type { AgentSettingsPort } from '@/agent/settings'
 import {
+  configGetLoggingDiagnosticsRoute,
   configOpenLoggingFolderRoute,
   databaseSecurityChangePasswordRoute,
   databaseSecurityDisableRoute,
@@ -35,7 +36,7 @@ import type { RendererPerformanceLogService } from './rendererPerformanceLogServ
 import type { SplashWindow } from './splashWindow'
 
 export function createAppRoutes(deps: {
-  logging: Pick<LoggingService, 'openFolder'>
+  logging: Pick<LoggingService, 'openFolder' | 'getDiagnostics'>
   rendererPerformance: Pick<RendererPerformanceLogService, 'record'>
   isMainWindowContext(caller: RendererRouteCaller): boolean
   agentSettings: Pick<AgentSettingsPort, 'listAgents' | 'getAcpEnabled'>
@@ -73,6 +74,15 @@ export function createAppRoutes(deps: {
   }
 
   return createRouteMap([
+    [
+      configGetLoggingDiagnosticsRoute.name,
+      async (rawInput) => {
+        configGetLoggingDiagnosticsRoute.input.parse(rawInput)
+        return configGetLoggingDiagnosticsRoute.output.parse({
+          diagnostics: deps.logging.getDiagnostics()
+        })
+      }
+    ],
     [
       configOpenLoggingFolderRoute.name,
       async (rawInput) => {
